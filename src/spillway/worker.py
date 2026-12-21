@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from spillway import scheduler, storage
+from spillway import results, scheduler, storage
 from spillway.runner import DockerRunner, Observation, master
 from spillway.scheduler import Capacity
 
@@ -141,6 +141,12 @@ def tick(runner: Runner, capacity: Capacity) -> None:
 
 
 async def serve(capacity: Capacity) -> None:
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(results.serve())
+        tasks.create_task(dispatch(capacity))
+
+
+async def dispatch(capacity: Capacity) -> None:
     runner = DockerRunner()
     while True:
         try:

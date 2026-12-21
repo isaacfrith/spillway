@@ -12,9 +12,10 @@ Local cluster checks, deterministic input generation, the [sessionizer](benchmar
 and full-output validation are available. The local API stores proposals and
 lineage, records [operator approval](docs/local-development.md#approve-and-queue-one-run)
 and checks isolated worktrees before queueing. The [local worker](docs/local-development.md#local-worker)
-supports capacity limits, cancellation and recovery. Dispatch is opt-in. The worker
-has been tested with simulated drivers; live end-to-end validation, agent-driven
-execution and automatic notebook updates are outstanding.
+supports capacity limits, cancellation, recovery and automatic results collection.
+Compare stored results against the parent and original baseline, even when Spark
+is offline. The worker commits notebook changes locally. Dispatch is opt-in.
+Driver tests use simulations; end-to-end validation on live jobs is outstanding.
 
 ## Try the local lab
 

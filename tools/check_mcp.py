@@ -16,13 +16,13 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 
-def native_stages(app_id: str) -> list[dict]:
-    url = f"http://127.0.0.1:18080/api/v1/applications/{app_id}/stages"
+def native(app_id: str, suffix: str = "") -> dict | list:
+    url = f"http://127.0.0.1:18080/api/v1/applications/{app_id}{suffix}"
     with urlopen(url, timeout=5) as response:
         return json.load(response)
 
 
-async def verify_stages(session: ClientSession, app_id: str) -> None:
+async def verify_stages(session: ClientSession, app_id: str, capture: bool = False) -> None:
     if not re.fullmatch(r"app-\d+-\d+", app_id):
         raise ValueError("Expected a standalone Spark application ID")
     result = await session.call_tool("list_stages", {"app_id": app_id})
@@ -37,11 +37,7 @@ async def verify_stages(session: ClientSession, app_id: str) -> None:
                 raise ValueError("Expected JSON stage data")
             value = json.loads(block.text)
             stages.extend(value if isinstance(value, list) else [value])
-    native = await asyncio.to_thread(native_stages, app_id)
-    folder = Path(".spillway/history") / app_id
-    folder.mkdir(parents=True, exist_ok=True)
-    for source, data in (("mcp", stages), ("rest", native)):
-        (folder / f"{source}.json").write_text(json.dumps(data, indent=2))
+    rows = await asyncio.to_thread(native, app_id, "/stages?withSummaries=true&quantiles=0.5,0.99")
 
     def index(rows: list[dict]) -> dict:
         values = {}
@@ -56,9 +52,18 @@ async def verify_stages(session: ClientSession, app_id: str) -> None:
             values[key] = spill
         return values
 
-    attempts = index(native)
+    attempts = index(rows)
     if not attempts or index(stages) != attempts:
         raise ValueError(f"Stage spill disagreement for {app_id}")
+    if capture:
+        application = await asyncio.to_thread(native, app_id)
+        plans = await asyncio.to_thread(native, app_id, "/sql")
+        print(json.dumps({"application": application, "stages": rows, "mcp": stages, "sql": plans}))
+        return
+    folder = Path(".spillway/history") / app_id
+    folder.mkdir(parents=True, exist_ok=True)
+    for source, data in (("mcp", stages), ("rest", rows)):
+        (folder / f"{source}.json").write_text(json.dumps(data, indent=2))
     print(f"{app_id}: {len(attempts)} stage records, {sum(attempts.values()):,} disk spill bytes")
 
 
@@ -91,6 +96,9 @@ async def check() -> None:
             raise RuntimeError(str(result.content))
         if len(sys.argv) == 1:
             print(result.content)
+        if len(sys.argv) == 3 and sys.argv[1] == "--capture":
+            await verify_stages(session, sys.argv[2], capture=True)
+            return
         for app_id in sys.argv[1:]:
             await verify_stages(session, app_id)
 

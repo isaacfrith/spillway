@@ -17,7 +17,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
 from typer.testing import CliRunner
 
-from spillway import api, cli, scheduler, storage, worker
+from spillway import api, cli, logbook, results, scheduler, storage, worker
 from spillway.events import generate
 from spillway.runner import Observation
 from spillway.runner import command as driver_command
@@ -430,3 +430,69 @@ def test_worker_tick_checks_cluster_and_retains_failure(
     assert result["application_id"] == f"app-{key}"
     assert result["finished_at"]
     assert runner.launched == [key]
+
+
+def test_results_and_offline_notebook(
+    lab: tuple[TestClient, dict], db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, parent = lab
+    for key, value in [
+        ("user.name", "Fixture"),
+        ("user.email", "test@example.org"),
+        ("commit.gpgsign", "false"),
+    ]:
+        subprocess.run(["git", "config", key, value], check=True)
+    logbook.LOG.write_text("# Manual calibration\n")
+    subprocess.run(["git", "add", "EXPERIMENTS.md"], check=True)
+    subprocess.run(["git", "commit", "-qm", "test: seed notebook"], check=True)
+    ids = []
+    monkeypatch.setattr(results, "check_output", lambda run: "passed")
+    for i, spill in enumerate([1000, 400, 100]):
+        if i:
+            parent = client.post(
+                f"/runs/{parent['id']}/variants",
+                json={
+                    "changes": {"spark.sql.shuffle.partitions": 32 * (i + 1)},
+                    "hypothesis": "Spread the shuffle",
+                    "prediction": {"reduction_percent": 50},
+                },
+            ).json()
+        key = queued(client, parent)
+        ids.append(str(key))
+        assert scheduler.claim(db, scheduler.Capacity())
+        driver = SimulatedDriver()
+        driver.state = "exited"
+        worker.reconcile(db, key, driver, initial=True)
+        raw = {
+            "application": {
+                "name": f"spillway-{key}",
+                "attempts": [{"duration": 5000, "appSparkVersion": "3.5.5"}],
+            },
+            "stages": [
+                {
+                    "stageId": 1,
+                    "attemptId": 0,
+                    "status": "COMPLETE",
+                    "diskBytesSpilled": spill,
+                    "memoryBytesSpilled": 0,
+                    "numFailedTasks": 0,
+                    "shuffleReadBytes": 10,
+                    "shuffleWriteBytes": 20,
+                }
+            ],
+            "sql": [],
+        }
+        monkeypatch.setattr(results.metrics, "capture", lambda app, data=raw: data)
+        assert results.next_result(db) == key
+    assert results.next_result(db) is None
+    monkeypatch.setattr(results.metrics, "capture", lambda _: pytest.fail("History requested"))
+    comparison = client.get(f"/runs/{ids[2]}/compare").json()
+    assert comparison["parent"]["metrics"]["disk_spill_bytes"]["percent"] == -75
+    assert comparison["original_baseline"]["metrics"]["disk_spill_bytes"]["percent"] == -90
+    assert comparison["verdict"] == "supported"
+    assert client.post("/log/rebuild").status_code == 403
+    assert client.post("/log/rebuild", headers=OPERATOR).json() == {"changed": True}
+    assert not logbook.rebuild(db)
+    assert logbook.LOG.read_text().startswith("# Manual calibration\n")
+    assert logbook.LOG.read_text().count("supported") == 2
+    assert not subprocess.check_output(["git", "status", "--porcelain", "--", "EXPERIMENTS.md"])

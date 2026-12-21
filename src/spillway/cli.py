@@ -11,6 +11,7 @@ from uuid import UUID
 import httpx
 import typer
 from rich import print
+from rich.table import Table
 
 from spillway.events import PROFILES, generate
 from spillway.validation import validate
@@ -22,6 +23,69 @@ experiment = typer.Typer()
 variant = typer.Typer()
 app.add_typer(experiment, name="experiment")
 app.add_typer(variant, name="variant")
+log = typer.Typer()
+app.add_typer(log, name="log")
+
+
+@log.command("rebuild")
+def rebuild() -> None:
+    """Rebuild and locally commit only the notebook's generated results."""
+    token = os.environ.get("SPILLWAY_OPERATOR_TOKEN")
+    if not token:
+        raise typer.BadParameter("Operator token required")
+    typer.echo(json.dumps(fetch("/log/rebuild", {}, token=token)))
+
+
+@app.command("compare")
+def compare(run_id: UUID, as_json: Annotated[bool, typer.Option("--json")] = False) -> None:
+    """Compare with the parent and original baseline using stored evidence only."""
+    result = fetch(f"/runs/{run_id}/compare")
+    if as_json:
+        typer.echo(json.dumps(result, indent=2))
+        return
+    typer.echo(f"{run_id}: {result['execution']} | correctness: {result['correctness']}")
+    typer.echo(f"Prediction: {result['verdict']} | {result['evidence']}")
+    if change := result["change"]:
+        typer.echo(f"Change: {change['key']}: {change['from']} → {change['to']}")
+    for plan in result["summary"].get("plans", []):
+        net = plan["runtime_broadcasts"]
+        label = "unknown" if net is None else f"{net:+d}"
+        typer.echo(f"SQL {plan['execution']}: adaptive broadcast hash join count change: {label}")
+    if not result["parent"] and not result["original_baseline"]:
+        typer.echo(json.dumps(result["summary"].get("metrics", {}), indent=2))
+    shown = set()
+    for relation in ("parent", "original_baseline"):
+        comparison = result[relation]
+        if comparison is None:
+            continue
+        if comparison["reference_id"] in shown:
+            typer.echo("The parent is the original baseline.")
+            continue
+        shown.add(comparison["reference_id"])
+        table = Table(
+            "Metric",
+            "Reference",
+            "Observed",
+            "Δ",
+            "Quality",
+            title=f"{relation}: {comparison['reference_id']}",
+        )
+        for metric, values in comparison["metrics"].items():
+            percent = values["percent"]
+            delta = values["delta"]
+            label = "—" if delta is None else f"{delta:+,}"
+            if percent is not None:
+                label += f" ({percent:+.1f}%)"
+            table.add_row(
+                metric,
+                *(
+                    "—" if values[k] is None else f"{values[k]:,}"
+                    for k in ("reference", "observed")
+                ),
+                label,
+                values["quality"],
+            )
+        print(table)
 
 
 def fetch(path: str, body: dict | None = None, *, token: str | None = None) -> dict:

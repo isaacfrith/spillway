@@ -18,3 +18,17 @@ qualified, incomparable or insufficient data. Record concurrent load and flag si
 observations. Score predictions as supported, refuted, inconclusive or invalid
 (failed correctness). Separate declared changes, initial plan differences and
 adaptive decisions. Retain raw plans before normalising incidental IDs.
+
+`metric_snapshots` stores the application, SQL executions and both stage responses
+as JSONB. The collector rejects duplicate stage attempts and requires the two
+sources to agree on spill. Skipped stages do not contribute to totals. Retry
+counts include observed non-skipped attempts numbered above zero. Operator lists
+are extracted from Spark 3.5 formatted adaptive plans. `runtime_broadcasts` is
+the net change in broadcast hash join count; it cannot identify individual join
+conversions. Incomplete plans produce an unknown value.
+
+The reference baseline is the first baseline proposal by creation time. Overlapping
+Spillway dispatch intervals qualify deltas and leave predictions inconclusive.
+External cluster workloads are not tracked. Missing values and zero denominators
+never yield percentage claims. The prediction threshold is descriptive for a
+single pair; repeated trials are required to establish variability.

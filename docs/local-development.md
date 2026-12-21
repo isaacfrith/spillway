@@ -96,7 +96,7 @@ that window. An expired approval stays on record. Use `repeat` to propose a
 new execution. An enabled worker may submit the run as soon as it enters the queue.
 
 **Trust boundary:** every client with the token acts as `local-operator`.
-The token protects HTTP approval and cancellation. Keep it out of agent
+The token protects approval, cancellation and manual notebook rebuilds. Keep it out of agent
 environments, command arguments and source control. A process with direct
 database, host shell or Docker access can bypass the API. Use a restricted
 agent environment before enabling unattended execution.
@@ -132,6 +132,29 @@ before considering a repeat. A missing driver can require manual investigation.
 Successful execution still requires independent output validation and metrics.
 
 ## Inspect completed runs
+
+From the repository root the worker reads completed application history via
+`tools/check_mcp.py`, validates successful output using the original snapshot,
+and updates `EXPERIMENTS.md`. Local output copies stay under `.spillway/results`.
+Raw responses and normalised metrics live in PostgreSQL. A transient failure
+retries only the pending measurement or validation, up to five attempts. Check
+`collection_note` in `spillway show` if evidence remains unavailable.
+
+```sh
+uv run spillway compare "$RUN"
+uv run spillway compare "$RUN" --json
+uv run spillway log rebuild
+```
+
+Comparisons require the API and PostgreSQL. They work with the Spark cluster
+and MCP server offline. The JSON includes per-stage quantiles and initial/final
+SQL operators. The operator-only rebuild action and worker use the same writer.
+Keep manual notes outside the generated markers. The writer skips an unchanged
+notebook and refuses to replace uncommitted edits or discard existing run IDs.
+It commits just the notebook locally and never pushes. Review before publication.
+
+The calibration runs predate the API; their original application IDs are
+available for direct inspection without adding synthetic database records.
 
 Pass standalone application IDs to compare Kubeflow stage spill with native REST
 by stage and attempt. Raw responses stay under `.spillway/history`. Run output

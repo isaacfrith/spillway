@@ -1,0 +1,110 @@
+"""Compute comparisons from durable snapshots without contacting Spark."""
+
+from uuid import UUID
+
+from sqlalchemy import Connection, text
+
+from spillway import storage
+
+
+def report(db: Connection, key: UUID) -> dict:
+    run = storage.read_run(db, key)
+    run["summary"] = (
+        db.scalar(text("SELECT summary FROM metric_snapshots WHERE run_id=:key"), {"key": key})
+        or {}
+    )
+    run["overlap"] = db.scalar(
+        text("""
+        SELECT EXISTS (
+            SELECT 1 FROM runs a JOIN runs b ON b.id <> a.id
+            WHERE a.id=:key AND b.dispatch_at < a.finished_at
+              AND (b.finished_at IS NULL OR b.finished_at > a.dispatch_at)
+        )
+    """),
+        {"key": key},
+    )
+    return run
+
+
+def differences(run: dict, reference: dict) -> dict:
+    a, b = reference["summary"], run["summary"]
+    left, right = a.get("metrics", {}), b.get("metrics", {})
+    invalid = any(
+        item["execution"] != "succeeded" or item["correctness"] == "failed"
+        for item in (run, reference)
+    )
+    valid = all(item["correctness"] == "passed" for item in (run, reference))
+    mismatch = (
+        run["experiment_id"] != reference["experiment_id"]
+        or run["snapshot"] != reference["snapshot"]
+        or a.get("spark_version") != b.get("spark_version")
+        or (run["approved_specification"] or {}).get("environment")
+        != (reference["approved_specification"] or {}).get("environment")
+    )
+    rows = {}
+    for metric in sorted(left.keys() | right.keys()):
+        old, new = left.get(metric), right.get(metric)
+        delta = percent = None
+        if invalid or mismatch:
+            quality = "incomparable"
+        elif old is None or new is None or not valid:
+            quality = "insufficient_data"
+        else:
+            quality = "qualified" if run["overlap"] or reference["overlap"] else "comparable"
+            delta = new - old
+            percent = 100 * delta / old if old else None
+        rows[metric] = {
+            "reference": old,
+            "observed": new,
+            "delta": delta,
+            "percent": percent,
+            "quality": quality,
+        }
+    return {
+        "reference_id": str(reference["id"]),
+        "overlap": run["overlap"] or reference["overlap"],
+        "metrics": rows,
+        "reference_plans": a.get("plans", []),
+    }
+
+
+def verdict(run: dict, parent: dict | None) -> str:
+    if not run["prediction"]:
+        return "—"
+    if run["correctness"] == "failed":
+        return "invalid"
+    spill = (parent or {}).get("metrics", {}).get("disk_spill_bytes", {})
+    if spill.get("quality") != "comparable" or spill.get("percent") is None:
+        return "inconclusive"
+    return "supported" if -spill["percent"] >= run["prediction"]["reduction_percent"] else "refuted"
+
+
+def compare(db: Connection, key: UUID) -> dict:
+    run = report(db, key)
+    baseline = db.scalar(
+        text("""
+        SELECT r.id FROM runs r JOIN specifications s ON r.specification_id=s.id
+        WHERE r.experiment_id=:exp AND s.parent_id IS NULL
+        ORDER BY r.created_at, r.id LIMIT 1
+    """),
+        {"exp": run["experiment_id"]},
+    )
+    parent = differences(run, report(db, run["parent_id"])) if run["parent_id"] else None
+    original = None
+    if baseline and baseline != key:
+        original = (
+            parent if baseline == run["parent_id"] else differences(run, report(db, baseline))
+        )
+    return {
+        "run_id": str(key),
+        "execution": run["execution"],
+        "correctness": run["correctness"],
+        "availability": run["metrics"],
+        "summary": run["summary"],
+        "change": (run["approved_specification"] or {}).get("change"),
+        "parent": parent,
+        "original_baseline": original,
+        "prediction": run["prediction"],
+        "verdict": verdict(run, parent),
+        "evidence": "Single observations; variability has not been established.",
+    }

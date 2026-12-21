@@ -7,6 +7,10 @@ from pathlib import Path
 import duckdb
 
 
+class OutputMismatch(ValueError):
+    """Completed output differs from the reference calculation."""
+
+
 def verified_files(snapshot: Path, manifest: dict) -> list[str]:
     """Check the exact file set as well as individual digests before using a snapshot."""
     names = {p.relative_to(snapshot).as_posix() for p in snapshot.rglob("*.parquet")}
@@ -69,5 +73,5 @@ def validate(snapshot: Path, output: Path, cap: int = 10_000) -> int:
             [cap],
         ).fetchone()
         if result != (0,):
-            raise ValueError(f"Session result differences: {result}")
+            raise OutputMismatch(f"Session result differences: {result}")
     return manifest["sessions"]
