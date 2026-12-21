@@ -42,9 +42,12 @@ def main() -> None:
     args = parser.parse_args()
     if args.cap < 1:
         parser.error("cap must be positive")
-    spark = SparkSession.builder.getOrCreate()
+    spark = SparkSession.builder.config("spark.sql.session.timeZone", "UTC").getOrCreate()
     try:
-        events = spark.read.parquet(args.input)
+        # DuckDB's Parquet timestamps are naive UTC. unix_millis requires TIMESTAMP_LTZ.
+        events = spark.read.parquet(args.input).withColumn(
+            "event_timestamp", F.col("event_timestamp").cast("timestamp_ltz")
+        )
         result = sessionize(events, args.position, args.cap)
         result.write.mode("errorifexists").parquet(args.output)
         result.explain("formatted")
