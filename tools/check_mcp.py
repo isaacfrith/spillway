@@ -5,12 +5,61 @@
 """Exercise the local History Server through Kubeflow's stdio transport."""
 
 import asyncio
+import json
 import os
+import re
 import sys
 from pathlib import Path
+from urllib.request import urlopen
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+
+def native_stages(app_id: str) -> list[dict]:
+    url = f"http://127.0.0.1:18080/api/v1/applications/{app_id}/stages"
+    with urlopen(url, timeout=5) as response:
+        return json.load(response)
+
+
+async def verify_stages(session: ClientSession, app_id: str) -> None:
+    if not re.fullmatch(r"app-\d+-\d+", app_id):
+        raise ValueError("Expected a standalone Spark application ID")
+    result = await session.call_tool("list_stages", {"app_id": app_id})
+    if result.is_error:
+        raise RuntimeError(str(result.content)[:500])
+    if result.structured_content:
+        stages = result.structured_content["result"]
+    else:
+        stages = []
+        for block in result.content:
+            if block.type != "text":
+                raise ValueError("Expected JSON stage data")
+            value = json.loads(block.text)
+            stages.extend(value if isinstance(value, list) else [value])
+    native = await asyncio.to_thread(native_stages, app_id)
+    folder = Path(".spillway/history") / app_id
+    folder.mkdir(parents=True, exist_ok=True)
+    for source, data in (("mcp", stages), ("rest", native)):
+        (folder / f"{source}.json").write_text(json.dumps(data, indent=2))
+
+    def index(rows: list[dict]) -> dict:
+        values = {}
+        for row in rows:
+            key = (
+                row.get("stageId", row.get("stage_id")),
+                row.get("attemptId", row.get("attempt_id")),
+            )
+            spill = row.get("diskBytesSpilled", row.get("disk_bytes_spilled"))
+            if None in key or key in values or spill is None:
+                raise ValueError(f"Missing or duplicate stage data: {key}, spill={spill}")
+            values[key] = spill
+        return values
+
+    attempts = index(native)
+    if not attempts or index(stages) != attempts:
+        raise ValueError(f"Stage spill disagreement for {app_id}")
+    print(f"{app_id}: {len(attempts)} stage records, {sum(attempts.values()):,} disk spill bytes")
 
 
 async def check() -> None:
@@ -40,7 +89,10 @@ async def check() -> None:
         result = await session.call_tool("list_applications", {})
         if result.is_error:
             raise RuntimeError(str(result.content))
-        print(result.content)
+        if len(sys.argv) == 1:
+            print(result.content)
+        for app_id in sys.argv[1:]:
+            await verify_stages(session, app_id)
 
 
 if __name__ == "__main__":

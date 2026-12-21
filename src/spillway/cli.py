@@ -8,10 +8,22 @@ import typer
 from rich import print
 
 from spillway.events import PROFILES, generate
+from spillway.validation import validate
 
 app = typer.Typer(no_args_is_help=True)
 data = typer.Typer()
 app.add_typer(data, name="data")
+
+
+@app.command("validate")
+def validate_output(snapshot: Path, output: Path, cap: int = 10_000) -> None:
+    """Verify a completed FZ-001 output against its original snapshot."""
+    try:
+        count = validate(snapshot, output, cap)
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Validation failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    print(f"Verified {count:,} sessions")
 
 
 @data.command("generate")

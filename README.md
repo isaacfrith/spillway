@@ -8,7 +8,8 @@ is to test one change at a time, record a prediction before submission and compa
 the result with both the parent run and the original baseline.
 
 **Development status: [M0](https://github.com/isaacfrith/spillway/milestones).**
-Local cluster checks and deterministic input generation are available. The experiment
+Local cluster checks, deterministic input generation, the [sessionizer](benchmarks/sessionize/)
+and full-output validation are available. The experiment
 API, approved execution queue, agent loop and automatic notebook are planned.
 
 ## Try the local lab
@@ -40,7 +41,10 @@ Kubeflow connection check.
 
 ## Results and limits
 
-No measured performance results yet. Laptop experiments demonstrate the method;
+The [first baseline](EXPERIMENTS.md) processed 30 million events and spilled 1.54 GB.
+Every session summary matched the reference query. The early-cap run failed after
+executor heartbeat loss, so the effect of that change remains unknown.
+Laptop experiments demonstrate the method;
 settings found here may behave differently on production clusters. Concurrent jobs
 share resources, a single pair cannot establish variability, and storage memory
 cannot establish peak process usage.

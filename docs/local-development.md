@@ -26,3 +26,23 @@ file checksum. Use the partitioned Parquet paths when reading a snapshot.
 The default standard file needs about 2 GB. Existing paths are protected;
 use `uv run spillway data generate --profile small --seed 43` for another snapshot.
 The tiny profile only exercises truncation with a reduced fixture cap.
+
+## Inspect completed runs
+
+Pass standalone application IDs to compare Kubeflow stage spill with native REST
+by stage and attempt. Raw responses stay under `.spillway/history`. Run output
+validation separately against a local copy of the Spark output including `_SUCCESS`.
+
+```sh
+uv run --script tools/check_mcp.py app-20261221104409-0001
+uv run spillway validate data/snapshots/events-v1-standard-42-128 .spillway/exp001/r003
+```
+
+These IDs and paths refer to the original lab. The validator checks manifest hashes,
+input counts, unique IDs, required fields and every output row with multiplicity.
+It compares the four published features per session, not individual event membership.
+
+An in-container timeout did not bound wall time in exp001. The host supervisor
+checks absolute and monotonic deadlines and requests cancellation after a clock
+jump. Runner integration and confirmation of Spark termination remain outstanding.
+Keep the host awake and avoid unattended submissions until recovery is tested.
