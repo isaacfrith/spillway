@@ -3,7 +3,9 @@ from pathlib import Path
 from typing import Annotated
 from urllib.error import URLError
 from urllib.request import urlopen
+from uuid import UUID
 
+import httpx
 import typer
 from rich import print
 
@@ -13,6 +15,76 @@ from spillway.validation import validate
 app = typer.Typer(no_args_is_help=True)
 data = typer.Typer()
 app.add_typer(data, name="data")
+experiment = typer.Typer()
+variant = typer.Typer()
+app.add_typer(experiment, name="experiment")
+app.add_typer(variant, name="variant")
+
+
+def request(path: str, body: dict | None = None) -> None:
+    try:
+        response = httpx.request(
+            "GET" if body is None else "POST",
+            f"http://127.0.0.1:8765{path}",
+            json=body,
+            trust_env=False,
+        )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        typer.echo(exc.response.text, err=True)
+        raise typer.Exit(1) from exc
+    except httpx.HTTPError as exc:
+        typer.echo(f"Proposal API unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(response.json(), indent=2))
+
+
+@experiment.command("create")
+def create(name: str, snapshot: Annotated[str, typer.Option()]) -> None:
+    """Propose a baseline for an existing snapshot."""
+    request("/experiments", {"name": name, "snapshot": snapshot})
+
+
+@variant.command("new")
+def new(
+    parent: Annotated[UUID, typer.Option("--from")],
+    changes: Annotated[list[str], typer.Option("--set")],
+    hypothesis: Annotated[str, typer.Option()],
+    reduction: Annotated[int, typer.Option("--spill-reduction", min=1, max=100)],
+) -> None:
+    """Propose a single typed change against a parent run."""
+    values = {}
+    for item in changes:
+        key, _, value = item.partition("=")
+        if not key or not value or key in values:
+            raise typer.BadParameter("Use distinct --set key=value arguments")
+        values[key] = int(value) if value.isdecimal() else value
+    request(
+        f"/runs/{parent}/variants",
+        {
+            "changes": values,
+            "hypothesis": hypothesis,
+            "prediction": {"reduction_percent": reduction},
+        },
+    )
+
+
+@app.command("runs")
+def runs(limit: Annotated[int, typer.Option(min=1, max=100)] = 20) -> None:
+    """List recent runs with execution, correctness and metrics statuses."""
+    request(f"/runs?limit={limit}")
+
+
+@app.command("show")
+def show(run_id: UUID) -> None:
+    """Read a persisted run."""
+    request(f"/runs/{run_id}")
+
+
+@app.command("repeat")
+def repeat(run_id: UUID) -> None:
+    """Propose a new execution with an existing specification."""
+    request(f"/runs/{run_id}/repeat", {})
 
 
 @app.command("validate")

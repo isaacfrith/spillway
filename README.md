@@ -7,10 +7,11 @@ reduce spill without changing the output? Spillway starts with that question. Th
 is to test one change at a time, record a prediction before submission and compare
 the result with both the parent run and the original baseline.
 
-**Development status: [M0](https://github.com/isaacfrith/spillway/milestones).**
+**[Development status](https://github.com/isaacfrith/spillway/milestones).**
 Local cluster checks, deterministic input generation, the [sessionizer](benchmarks/sessionize/)
-and full-output validation are available. The experiment
-API, approved execution queue, agent loop and automatic notebook are planned.
+and full-output validation are available. A local FastAPI service stores proposals
+and lineage in PostgreSQL. Approval, execution scheduling, agent-driven runs and
+automatic notebook updates are still planned.
 
 ## Try the local lab
 
@@ -27,8 +28,9 @@ Allow Spark a few seconds to register its worker. Inspect the [master](http://lo
 and [History Server](http://localhost:18080). An empty application list is expected
 before the first submission. `make down` stops services and retains volumes.
 
-See [local development](docs/local-development.md) for dataset sizes and the
-Kubeflow connection check.
+See [local development](docs/local-development.md) for the
+[proposal walkthrough](docs/local-development.md#propose-an-experiment),
+dataset sizes and the Kubeflow connection check.
 
 ## How the experiment will work
 

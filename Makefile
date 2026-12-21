@@ -1,4 +1,11 @@
-.PHONY: setup check format lint typecheck test up down status logs data-tiny data-small data-standard
+.PHONY: setup check format lint typecheck test up down status logs data-tiny data-small data-standard db api test-integration
+db:
+	docker compose up -d --wait postgres
+	uv run --locked alembic upgrade head
+api:
+	uv run --locked uvicorn spillway.api:app --host 127.0.0.1 --port 8765
+test-integration: db
+	SPILLWAY_INTEGRATION=1 uv run --locked pytest -q tests/integration
 setup:
 	uv sync --locked
 check: lint typecheck test

@@ -16,9 +16,10 @@ flowchart LR
     DB --> Writer --> Log[EXPERIMENTS.md]
 ```
 
-The first deployment runs Spark standalone and History Server in Compose. Later,
-the API and asyncio worker share typed Python modules and PostgreSQL via SQLAlchemy
-and Alembic. Runner, collector, artifact store and correctness validator protocols
+Compose runs Spark standalone, History Server and PostgreSQL. The local proposal
+API uses SQLAlchemy and Alembic. Its immutable experiment and specification records
+are separate from execution, validation and collection status. The planned asyncio
+worker will share those modules. Runner, collector, artifact store and correctness validator protocols
 isolate external dependencies. Each submission has a separate in-network driver,
 application identity and output directory.
 

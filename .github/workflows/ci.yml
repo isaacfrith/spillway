@@ -10,3 +10,4 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: make setup check
       - run: docker compose config -q
+      - run: make test-integration

@@ -27,6 +27,44 @@ The default standard file needs about 2 GB. Existing paths are protected;
 use `uv run spillway data generate --profile small --seed 43` for another snapshot.
 The tiny profile only exercises truncation with a reduced fixture cap.
 
+## Propose an experiment
+
+Start at the repository root with a clean, committed benchmark and catalogue.
+`make db` starts PostgreSQL 16 on loopback port 55432 and applies Alembic
+migrations. `make api` serves [interactive API docs](http://127.0.0.1:8765/docs).
+The default Compose password is public and intended for local development only.
+Keep the unauthenticated API and database on a trusted machine. Set
+`SPILLWAY_DATABASE_URL` to use a separate PostgreSQL database with psycopg.
+
+With a tiny snapshot already generated, run in another terminal:
+
+```sh
+uv run spillway experiment create session-skew --snapshot events-v1-tiny-42-128
+uv run spillway runs
+```
+
+Copy the baseline's `id` into `PARENT`, then propose a change:
+
+```sh
+PARENT='<baseline run UUID>'
+uv run spillway variant new --from "$PARENT" \
+  --set session.cap.position=before_window \
+  --hypothesis 'Bound the rows reaching the final window' --spill-reduction 50
+uv run spillway show "$PARENT"
+uv run spillway repeat "$PARENT"
+```
+
+The tiny dataset exercises proposal creation; use a calibrated input to test
+performance. The percentage above is a prediction. Repeating creates a distinct
+proposal with the same specification. Requests never launch a Spark application.
+The database records the manifest and digest, source revision and knob catalogue
+digest. The future executor must recheck the files and bind resource limits and
+approval before submission. Historical manual runs remain in `EXPERIMENTS.md`.
+
+`make test-integration` applies migrations and runs API tests in isolated
+transactional schemas. The recovery function quarantines expired worker leases;
+it still needs a worker to invoke it and reconcile Spark application evidence.
+
 ## Inspect completed runs
 
 Pass standalone application IDs to compare Kubeflow stage spill with native REST

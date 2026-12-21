@@ -1,0 +1,7 @@
+session.cap.position:
+  values: [after_window, before_window]
+  default: after_window
+spark.sql.shuffle.partitions:
+  minimum: 2
+  maximum: 2000
+  default: 32

@@ -4,8 +4,8 @@ description: Use for Spillway Spark tuning requests, diagnosing a run, proposing
 ---
 # Spark experiment workflow
 
-The current CLI checks infrastructure and generates data. Check available tools before
-proceeding. If the experiment API is absent, stop at a written proposal. Never substitute
+The local CLI supports proposals and inspection. Check available tools before
+proceeding. Until a restricted execution client exists, stop at a proposal. Never substitute
 a shell submission, direct database edit or human credentials for the restricted API.
 
 1. Check preflight, parent ID, input manifest and catalogue version. Report any missing prerequisite.
