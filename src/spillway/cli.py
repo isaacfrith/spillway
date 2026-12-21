@@ -88,6 +88,12 @@ def compare(run_id: UUID, as_json: Annotated[bool, typer.Option("--json")] = Fal
         print(table)
 
 
+@app.command("diagnose")
+def diagnose(run_id: UUID) -> None:
+    """Explain measured symptoms using the experiment's committed rules."""
+    request(f"/runs/{run_id}/diagnosis")
+
+
 def fetch(path: str, body: dict | None = None, *, token: str | None = None) -> dict:
     try:
         response = httpx.request(

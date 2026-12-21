@@ -15,7 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection
 
-from spillway import approvals, comparison, logbook, scheduler, storage
+from spillway import approvals, comparison, diagnosis, logbook, scheduler, storage
 from spillway.domain import Catalogue, Experiment, StrictModel, Variant
 
 app = FastAPI(title="Spillway")
@@ -116,6 +116,26 @@ def rebuild(db: Database) -> dict:
         return {"changed": logbook.rebuild(db)}
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         raise HTTPException(409, "Check notebook edits and local Git status") from exc
+
+
+@app.get("/runs/{run_id}/diagnosis")
+def diagnose(run_id: UUID, db: Database) -> dict:
+    try:
+        return diagnosis.diagnose(db, run_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/runs/{run_id}/suggestions", status_code=201)
+def suggest(run_id: UUID, request: diagnosis.Suggestion, db: Database) -> dict:
+    try:
+        return diagnosis.suggest(db, run_id, request)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.post("/runs/{run_id}/variants", status_code=201)

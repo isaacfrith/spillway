@@ -16,10 +16,12 @@ dependencies = [
     "pydantic>=2.10,<3",
     "pyyaml>=6.0.5",
     "httpx>=0.29.0",
+    "mcp==2.4.0",
 ]
 
 [project.scripts]
 spillway = "spillway.cli:app"
+spillway-mcp = "spillway.agent:main"
 
 [build-system]
 requires = ["uv_build>=0.9,<0.12"]

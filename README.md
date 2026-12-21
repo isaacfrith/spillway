@@ -17,6 +17,10 @@ Compare stored results against the parent and original baseline, even when Spark
 is offline. The worker commits notebook changes locally. Dispatch is opt-in.
 Driver tests use simulations; end-to-end validation on live jobs is outstanding.
 
+The [agent interface](docs/agent.md) exposes five MCP tools for inspection,
+diagnosis, comparison, proposals and queueing approved runs. `spillway diagnose`
+also works without an LLM.
+
 ## Try the local lab
 
 Requires Git, Make, uv, Python 3.12 and Docker Compose v2. Run from the repository root.
@@ -36,12 +40,12 @@ See [local development](docs/local-development.md) for the
 [proposal walkthrough](docs/local-development.md#propose-an-experiment),
 dataset sizes and the Kubeflow connection check.
 
-## How the experiment will work
+## Experiment workflow
 
 1. Freeze a snapshot and run a baseline. Record skew and disk spill.
 2. Propose `session.cap.position: after_window → before_window`. Keep the same cap
    and ordering. A request to change the cap size too becomes a sibling proposal.
-3. Have a human approve the exact run specification or bounded plan.
+3. Have a human approve the exact run specification. Batch approvals are planned.
 4. Check the output against the [contract](docs/failure-zoo.md), compare stage
    metrics and adaptive plans, then score the prediction in the [lab log](EXPERIMENTS.md).
 

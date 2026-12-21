@@ -4,19 +4,22 @@ description: Use for Spillway Spark tuning requests, diagnosing a run, proposing
 ---
 # Spark experiment workflow
 
-The local CLI supports proposals, inspection and queueing. A running worker can
-launch queued jobs immediately. Until a restricted execution client exists, stop at a proposal. Never substitute
+Use the Spillway MCP tools. A running worker can launch queued jobs immediately.
+If restricted tools are absent, stop at a written proposal. Never substitute
 a shell submission, direct database edit or human credentials for the restricted API.
+If only `observe` is exposed, report the evidence and stop.
 
-1. Check preflight, parent ID, input manifest and catalogue version. Report any missing prerequisite.
-2. Cite measured symptoms and possible alternative causes. Treat unknown measurements as missing.
-3. Select one eligible catalogue knob per variant. Split compound requests into siblings
-   with the same parent. Report a catalogue gap if no rule applies.
+1. Call `inspect_run` on the supplied parent ID. Report incomplete execution or validation.
+2. Call `diagnose`. Cite measured symptoms and alternative causes. Treat unknown measurements
+   as missing.
+3. Call `propose` with one eligible rule ID, a hypothesis and a predicted disk spill
+   reduction of 1–100 percent. Only use findings with a non-null change. Split compound
+   requests into siblings with the same parent. Report gaps and unmet prerequisites separately.
 4. Show the exact diff, hypothesis, measurable prediction, input, execution limits and
    correctness contract. Wait for recorded human approval of the exact specification.
-5. Submit only approved specifications through the restricted client. Return IDs for
-   background monitoring. Reconcile interrupted submissions before any retry.
-6. Check correctness, comparison quality and the notebook entry. Compare with the parent
-   and original baseline. Report the prediction verdict and uncertainty.
+5. Use `queue_approved` only for an explicitly requested, approved run. Return the ID for
+   monitoring. Report uncertain submissions; never retry them automatically.
+6. Call `compare` when results are available. Check correctness and comparison quality
+   against the parent and original baseline. Report the prediction verdict and uncertainty.
 
 Leave approval, catalogue edits and promotion to the human. Preserve every run and output.

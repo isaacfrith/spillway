@@ -1,0 +1,22 @@
+- id: severe_task_skew
+  metric: max_task_p99_p50
+  above: 10
+  hypothesis: Oversized sessions may concentrate work in a few window tasks.
+  alternatives: [executor contention, garbage collection, shuffle fetch delay]
+  knob: session.cap.position
+  value: before_window
+
+- id: distributed_spill
+  metric: disk_spill_bytes
+  above: 1073741824
+  require_balanced_tasks: true
+  hypothesis: Smaller shuffle partitions may reduce spill when task durations are balanced.
+  alternatives: [wide event payloads, low executor memory, uneven key sizes]
+  knob: spark.sql.shuffle.partitions
+  value: 64
+
+- id: adaptive_broadcasts
+  metric: max_runtime_broadcasts
+  above: 2
+  hypothesis: Several new broadcast hash joins may increase executor memory pressure.
+  alternatives: [small dimension tables, changed join order]

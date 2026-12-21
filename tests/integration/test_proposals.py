@@ -141,9 +141,9 @@ def test_cli_uses_shared_api(db: Connection, monkeypatch: pytest.MonkeyPatch) ->
 
 @pytest.fixture
 def lab(db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, dict]:
-    for file in ("catalog/knobs.yaml", "benchmarks/sessionize/job.py"):
+    for file in ("catalog/knobs.yaml", "catalog/rules.yaml", "benchmarks/sessionize/job.py"):
         destination = tmp_path / file
-        destination.parent.mkdir(parents=True)
+        destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, destination)
     monkeypatch.chdir(tmp_path)
     subprocess.run(["git", "init", "-q"], check=True)
@@ -496,3 +496,55 @@ def test_results_and_offline_notebook(
     assert logbook.LOG.read_text().startswith("# Manual calibration\n")
     assert logbook.LOG.read_text().count("supported") == 2
     assert not subprocess.check_output(["git", "status", "--porcelain", "--", "EXPERIMENTS.md"])
+
+
+def test_agent_only_proposes_a_matched_rule(
+    lab: tuple[TestClient, dict], db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, parent = lab
+    key = queued(client, parent)
+    assert scheduler.claim(db, scheduler.Capacity())
+    runner = SimulatedDriver()
+    runner.state = "exited"
+    worker.reconcile(db, key, runner, initial=True)
+    raw = {
+        "application": {"name": f"spillway-{key}", "attempts": [{"duration": 1000}]},
+        "stages": [
+            {
+                "stageId": 0,
+                "attemptId": 0,
+                "status": "COMPLETE",
+                "diskBytesSpilled": 1234,
+                "numFailedTasks": 0,
+                "memoryBytesSpilled": 9900,
+                "shuffleReadBytes": 0,
+                "shuffleWriteBytes": 0,
+                "taskMetricsDistributions": {"quantiles": [0.5, 0.99], "duration": [10, 151]},
+            }
+        ],
+        "sql": [],
+    }
+    monkeypatch.setattr(results.metrics, "capture", lambda app: raw)
+    monkeypatch.setattr(results, "check_output", lambda run: "passed")
+    assert results.next_result(db) == key
+    diagnosis = client.get(f"/runs/{key}/diagnosis")
+    assert diagnosis.json()["findings"][0]["rule_id"] == "severe_task_skew"
+    endpoint = f"/runs/{key}/suggestions"
+    suggestion = {
+        "rule_id": "severe_task_skew",
+        "hypothesis": "Bound oversized sessions",
+        "prediction": {"reduction_percent": 50},
+    }
+    for override in (
+        {"rule_id": "distributed_spill"},
+        {"rule_id": "arbitrary"},
+        {"changes": {"spark.sql.shuffle.partitions": 100}},
+        {"prediction": {}},
+    ):
+        assert client.post(endpoint, json=suggestion | override).status_code == 422
+    result = client.post(endpoint, json=suggestion)
+    assert result.status_code == 201, result.text
+    child = result.json()
+    assert child["settings"]["session.cap.position"] == "before_window"
+    assert child["execution"] == "proposed"
+    assert client.post(f"/runs/{child['id']}/queue").status_code == 409
