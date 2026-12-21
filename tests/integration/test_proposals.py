@@ -3,6 +3,8 @@ import shutil
 import subprocess
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -15,8 +17,10 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
 from typer.testing import CliRunner
 
-from spillway import api, cli, storage
+from spillway import api, cli, scheduler, storage, worker
 from spillway.events import generate
+from spillway.runner import Observation
+from spillway.runner import command as driver_command
 
 pytestmark = pytest.mark.skipif(
     os.getenv("SPILLWAY_INTEGRATION") != "1", reason="requires migrated test database"
@@ -275,3 +279,154 @@ def test_new_approval_required_after_expiry(
     )
     db.execute(text("UPDATE runs SET execution='approved'"))
     assert client.post(f"{base}/queue").status_code == 409
+
+
+class SimulatedDriver:
+    def __init__(self) -> None:
+        self.launched: list[UUID] = []
+        self.stops: list[UUID] = []
+        self.state = "running"
+        self.exit_code = 0
+
+    def launch(self, run: dict) -> None:
+        self.launched.append(run["id"])
+        args = driver_command(run)
+        assert args[args.index("--name") + 1] == run["driver_name"]
+        assert args[args.index("--output") + 1].endswith(f"/{run['id']}")
+        assert any(".spillway/worktrees/" in arg for arg in args)
+
+    def inspect(self, run: dict, *, stop: bool) -> Observation:
+        if stop:
+            self.stops.append(run["id"])
+        if self.state == "unknown":
+            raise OSError("Disconnected from Docker")
+        return Observation(
+            self.state,
+            f"app-{run['id']}",
+            self.exit_code,
+            datetime.now(UTC) if self.state == "exited" else None,
+        )
+
+
+def queued(client: TestClient, run: dict) -> UUID:
+    path = f"/runs/{run['id']}"
+    assert (
+        client.post(f"{path}/approve", json=decision(client, run), headers=OPERATOR).status_code
+        == 200
+    )
+    assert client.post(f"{path}/queue").status_code == 200
+    return UUID(run["id"])
+
+
+def test_two_slot_round(lab: tuple[TestClient, dict], db: Connection) -> None:
+    client, parent = lab
+    ids = set()
+    for partitions in (4, 8, 16, 64, 128):
+        variant = client.post(
+            f"/runs/{parent['id']}/variants",
+            json={
+                "changes": {"spark.sql.shuffle.partitions": partitions},
+                "hypothesis": "Change shuffle distribution",
+                "prediction": {"reduction_percent": 10},
+            },
+        ).json()
+        ids.add(queued(client, variant))
+    capacity = scheduler.Capacity(slots=2, cores=4, driver_mib=2048)
+    runner = SimulatedDriver()
+    for size in (2, 2, 1):
+        runner.state = "running"
+        while run := scheduler.claim(db, capacity):
+            worker.reconcile(db, run["id"], runner, initial=True)
+        active = scheduler.active_ids(db)
+        assert len(active) == size
+        runner.state = "exited"
+        for key in active:
+            worker.reconcile(db, key, runner)
+            assert storage.read_run(db, key)["execution"] == "succeeded"
+    assert set(runner.launched) == ids and len(runner.launched) == 5
+
+
+def test_cancel_and_recover_lost_driver(lab: tuple[TestClient, dict], db: Connection) -> None:
+    client, parent = lab
+    key = queued(client, parent)
+    for limits in ({"cores": 1}, {"driver_mib": 512}, {"executor_mib": 256}):
+        assert scheduler.claim(db, scheduler.Capacity(**limits)) is None
+    assert scheduler.claim(db, scheduler.Capacity())
+    runner = SimulatedDriver()
+    runner.state = "unknown"
+    worker.reconcile(db, key, runner, initial=True)
+    assert storage.read_run(db, key)["execution"] == "reconciliation_required"
+    again = client.post(f"/runs/{key}/repeat").json()
+    queued(client, again)
+    assert scheduler.claim(db, scheduler.Capacity()) is None
+    runner.state = "running"
+    worker.reconcile(db, key, runner)
+    assert storage.read_run(db, key)["execution"] == "running"
+    url = f"/runs/{key}/cancel"
+    body = {"reason": "Operator requested stop"}
+    assert client.post(url, json=body).status_code == 403
+    assert client.post(url, json=body, headers=OPERATOR).status_code == 200
+    runner.state = "draining"
+    worker.reconcile(db, key, runner)
+    assert runner.stops == [key]
+    assert scheduler.claim(db, scheduler.Capacity()) is None
+    runner.state = "exited"
+    worker.reconcile(db, key, runner)
+    assert storage.read_run(db, key)["execution"] == "cancelled"
+    assert runner.launched == [key]
+    assert scheduler.claim(db, scheduler.Capacity())
+
+
+def test_resume_past_deadline(
+    lab: tuple[TestClient, dict], db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = queued(*lab)
+    run = scheduler.claim(db, scheduler.Capacity())
+    assert run
+    runner = SimulatedDriver()
+    worker.reconcile(db, key, runner, initial=True)
+    monkeypatch.setattr(worker.time, "time", lambda: run["deadline"].timestamp() + 3600)
+    worker.reconcile(db, key, runner)
+    assert runner.stops == [key]
+    assert storage.read_run(db, key)["execution"] == "cancellation_requested"
+
+
+def test_tampering_after_queue_blocks_dispatch(
+    lab: tuple[TestClient, dict], db: Connection
+) -> None:
+    key = queued(*lab)
+    job = next(Path(".spillway/worktrees").glob("*/*/benchmarks/sessionize/job.py"))
+    with job.open("a") as stream:
+        stream.write("\n# unapproved change\n")
+    assert scheduler.claim(db, scheduler.Capacity()) is None
+    assert storage.read_run(db, key)["execution"] == "rejected"
+
+
+def test_worker_tick_checks_cluster_and_retains_failure(
+    lab: tuple[TestClient, dict], db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = queued(*lab)
+    runner = SimulatedDriver()
+    limits = scheduler.Capacity()
+    spark_worker = {"state": "ALIVE", "coresfree": 1, "memoryfree": 2048}
+    cluster = {"status": "ALIVE", "cores": 2, "memory": 2048, "workers": [spark_worker]}
+    monkeypatch.setattr(worker, "master", lambda: cluster)
+    monkeypatch.setattr(storage.engine, "begin", lambda: nullcontext(db))
+    worker.tick(runner, limits)
+    assert not runner.launched
+    spark_worker["coresfree"] = 2
+    worker.tick(runner, limits)
+    assert runner.launched == [key]
+    db.execute(
+        text("UPDATE runs SET lease_until=now()-interval '2 minutes' WHERE id=:key"), {"key": key}
+    )
+    runner.state = "exited"
+    runner.exit_code = 1
+    worker.tick(runner, limits)
+    worker.tick(runner, limits)
+    result = storage.read_run(db, key)
+    assert result["execution"] == "failed"
+    assert result["correctness"] == "unavailable"
+    assert result["application_id"] == f"app-{key}"
+    assert result["finished_at"]
+    assert runner.launched == [key]

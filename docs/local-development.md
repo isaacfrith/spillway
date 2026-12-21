@@ -61,12 +61,11 @@ The database records the manifest and digest, source revision and knob catalogue
 digest. Historical manual runs remain in `EXPERIMENTS.md`.
 
 `make test-integration` applies migrations and runs API tests in isolated
-transactional schemas. The recovery function quarantines expired worker leases;
-it still needs a worker to invoke it and reconcile Spark application evidence.
+transactional schemas. Worker tests use simulated drivers and real Git worktrees.
 
 ## Approve and queue one run
 
-Run `make db` after updating to apply migration 0002. Provide the same randomly
+Run `make db` after updating to apply migrations. Provide the same randomly
 generated `SPILLWAY_OPERATOR_TOKEN` (at least 32 characters) to `make api` and
 the trusted operator CLI through a private environment. The API reads the token
 at runtime and refuses approvals when it is absent or too short. For example,
@@ -94,14 +93,43 @@ approved run once. The API checks the worktree, catalogue, manifest and every
 Parquet digest again. Changed files cause a conflict. A deadline is absolute
 and can be at most three hours out; each run is capped at 30 minutes within
 that window. An expired approval stays on record. Use `repeat` to propose a
-new execution. Queuing currently stops at the database state transition.
-The future worker must recheck approval and the deadline at dispatch.
+new execution. An enabled worker may submit the run as soon as it enters the queue.
 
 **Trust boundary:** every client with the token acts as `local-operator`.
-The token protects the HTTP approval route only. Keep it out of agent
+The token protects HTTP approval and cancellation. Keep it out of agent
 environments, command arguments and source control. A process with direct
 database, host shell or Docker access can bypass the API. Use a restricted
 agent environment before enabling unattended execution.
+
+## Local worker
+
+The host worker assumes the default `spillway` Compose project, local Docker
+Desktop, and the repository root as its working directory. `make up` and `make db`
+do not start the worker. Check `uv run spillway runs` before enabling it: it
+will process existing queued approvals and reconcile previous submissions.
+
+```sh
+uv run python -m spillway.worker --dispatch --slots 1
+```
+
+Use a separate terminal without the operator token. One slot reserves two executor
+cores, 512 MiB of executor heap and 1 GiB of driver heap. These are declared
+budgets; allow extra memory for JVM overhead and other services. The two-slot
+configuration requires four worker cores (`SPILLWAY_SPARK_CORES=4 make up` on
+an idle cluster) and `--slots 2`. Use one worker process per lab. Two-slot
+execution has only been exercised with simulated drivers.
+
+The worker persists the driver name before launch and retains driver containers
+and logs. Inspect `uv run spillway show "$RUN"` and `docker logs "spillway-$RUN"`.
+From the trusted operator terminal, `uv run spillway cancel "$RUN" --reason
+"Time budget"` requests cancellation. Keep the worker running until termination
+is confirmed. Stopping the worker leaves launched drivers running under their
+own deadline guards. Restart it to resume observation.
+
+If driver identity or termination is uncertain, the run holds its slot in
+`reconciliation_required`. Inspect Docker, the Spark master and History Server
+before considering a repeat. A missing driver can require manual investigation.
+Successful execution still requires independent output validation and metrics.
 
 ## Inspect completed runs
 
@@ -118,7 +146,7 @@ These IDs and paths refer to the original lab. The validator checks manifest has
 input counts, unique IDs, required fields and every output row with multiplicity.
 It compares the four published features per session, not individual event membership.
 
-An in-container timeout did not bound wall time in exp001. The host supervisor
-checks absolute and monotonic deadlines and requests cancellation after a clock
-jump. Runner integration and confirmation of Spark termination remain outstanding.
-Keep the host awake and avoid unattended submissions until recovery is tested.
+An in-container timeout did not bound wall time in exp001. The new wrapper checks
+both wall time and a monotonic timer, reserving five seconds for shutdown. The
+host worker independently checks the persisted deadline. Neither can act while
+the host is asleep. Keep it awake and supervise the first live run.

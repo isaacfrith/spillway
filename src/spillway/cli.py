@@ -73,6 +73,16 @@ def queue(run_id: UUID) -> None:
     request(f"/runs/{run_id}/queue", {})
 
 
+@app.command("cancel")
+def cancel(run_id: UUID, reason: Annotated[str, typer.Option()]) -> None:
+    """Request cancellation and preserve the reason in the run record."""
+    token = os.environ.get("SPILLWAY_OPERATOR_TOKEN")
+    if not token:
+        raise typer.BadParameter("Operator token required")
+    result = fetch(f"/runs/{run_id}/cancel", {"reason": reason}, token=token)
+    typer.echo(json.dumps(result, indent=2))
+
+
 @experiment.command("create")
 def create(name: str, snapshot: Annotated[str, typer.Option()]) -> None:
     """Propose a baseline for an existing snapshot."""

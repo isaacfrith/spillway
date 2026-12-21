@@ -34,7 +34,7 @@ services:
   spark-worker:
     <<: *spark
     depends_on: [spark-master]
-    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "--cores", "2", "--memory", "2g", "spark://spark-master:7077"]
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "--cores", "${SPILLWAY_SPARK_CORES:-2}", "--memory", "2g", "spark://spark-master:7077"]
   history:
     <<: *spark
     depends_on:

@@ -4,8 +4,8 @@ description: Use for Spillway Spark tuning requests, diagnosing a run, proposing
 ---
 # Spark experiment workflow
 
-The local CLI supports proposals, inspection and queueing. Queueing does not
-launch Spark. Until a restricted execution client exists, stop at a proposal. Never substitute
+The local CLI supports proposals, inspection and queueing. A running worker can
+launch queued jobs immediately. Until a restricted execution client exists, stop at a proposal. Never substitute
 a shell submission, direct database edit or human credentials for the restricted API.
 
 1. Check preflight, parent ID, input manifest and catalogue version. Report any missing prerequisite.

@@ -15,7 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection
 
-from spillway import approvals, storage
+from spillway import approvals, scheduler, storage
 from spillway.domain import Catalogue, Experiment, StrictModel, Variant
 
 app = FastAPI(title="Spillway")
@@ -25,6 +25,10 @@ bearer = HTTPBearer(auto_error=False)
 class Decision(StrictModel):
     digest: str = Field(pattern="^[0-9a-f]{64}$")
     expires_epoch: int = Field(gt=0, le=253402300799)
+
+
+class Cancellation(StrictModel):
+    reason: str = Field(min_length=1, max_length=500)
 
 
 def operator(
@@ -148,3 +152,13 @@ def queue(run_id: UUID, db: Database) -> dict:
         raise HTTPException(409, str(exc)) from exc
     except OSError as exc:
         raise HTTPException(409, "Queue inputs unavailable") from exc
+
+
+@app.post("/runs/{run_id}/cancel", dependencies=[Depends(operator)])
+def cancel(run_id: UUID, request: Cancellation, db: Database) -> dict:
+    try:
+        return scheduler.cancel(db, run_id, request.reason)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
