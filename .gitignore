@@ -1,0 +1,14 @@
+.venv/
+.env
+.spillway/
+.ruff_cache/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+data/
+events/
+artifacts/
+.DS_Store

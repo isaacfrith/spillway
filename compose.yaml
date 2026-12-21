@@ -1,0 +1,37 @@
+x-spark: &spark
+  image: apache/spark:3.5.5-scala2.12-java17-python3-ubuntu
+  volumes:
+    - events:/events
+    - ./data:/data:ro
+    - ./benchmarks:/jobs:ro
+    - outputs:/outputs
+
+services:
+  init:
+    <<: *spark
+    user: root
+    entrypoint: ["chown", "185:0", "/events", "/outputs"]
+  spark-master:
+    <<: *spark
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
+    ports: ["127.0.0.1:8080:8080"]
+  spark-worker:
+    <<: *spark
+    depends_on: [spark-master]
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "--cores", "2", "--memory", "2g", "spark://spark-master:7077"]
+  history:
+    <<: *spark
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      SPARK_HISTORY_OPTS: "-Dspark.history.fs.logDirectory=file:///events"
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+    ports: ["127.0.0.1:18080:18080"]
+
+volumes:
+  events:
+  outputs:

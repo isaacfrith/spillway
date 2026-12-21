@@ -1,0 +1,54 @@
+# Spillway
+
+**A controlled experiment lab for Apache Spark performance tuning.**
+
+When a handful of oversized sessions dominate a Spark job, does capping them earlier
+reduce spill without changing the output? Spillway starts with that question. The goal
+is to test one change at a time, record a prediction before submission and compare
+the result with both the parent run and the original baseline.
+
+**Development status: [M0](https://github.com/isaacfrith/spillway/milestones).**
+Local cluster checks and deterministic input generation are available. The experiment
+API, approved execution queue, agent loop and automatic notebook are planned.
+
+## Try the local lab
+
+Requires Git, Make, uv, Python 3.12 and Docker Compose v2. Run from the repository root.
+
+```sh
+make setup check
+make up
+uv run spillway preflight
+make data-tiny
+```
+
+Allow Spark a few seconds to register its worker. Inspect the [master](http://localhost:8080)
+and [History Server](http://localhost:18080). An empty application list is expected
+before the first submission. `make down` stops services and retains volumes.
+
+See [local development](docs/local-development.md) for dataset sizes and the
+Kubeflow connection check.
+
+## How the experiment will work
+
+1. Freeze a snapshot and run a baseline. Record skew and disk spill.
+2. Propose `session.cap.position: after_window → before_window`. Keep the same cap
+   and ordering. A request to change the cap size too becomes a sibling proposal.
+3. Have a human approve the exact run specification or bounded plan.
+4. Check the output against the [contract](docs/failure-zoo.md), compare stage
+   metrics and adaptive plans, then score the prediction in the [lab log](EXPERIMENTS.md).
+
+## Results and limits
+
+No measured performance results yet. Laptop experiments demonstrate the method;
+settings found here may behave differently on production clusters. Concurrent jobs
+share resources, a single pair cannot establish variability, and storage memory
+cannot establish peak process usage.
+
+[Architecture](docs/architecture.md) · [Glossary](GLOSSARY.md) ·
+[Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
+
+Inspired by Netflix Engineering’s *Running Apache Spark Experiments in My Sleep
+and on a Plane*. Independent project using the
+[Kubeflow Spark History Server MCP](https://github.com/kubeflow/mcp-apache-spark-history-server).
+Licensed under [Apache 2.0](LICENSE).
