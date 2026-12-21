@@ -1,7 +1,9 @@
-"""Loopback-only proposal API. Execution and approval are deliberately absent."""
+"""Local experiment control plane. Only the operator can approve a run."""
 
 import hashlib
 import json
+import os
+import secrets
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -9,13 +11,32 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection
 
-from spillway import storage
-from spillway.domain import Catalogue, Experiment, Variant
+from spillway import approvals, storage
+from spillway.domain import Catalogue, Experiment, StrictModel, Variant
 
-app = FastAPI(title="Spillway proposals")
+app = FastAPI(title="Spillway")
+bearer = HTTPBearer(auto_error=False)
+
+
+class Decision(StrictModel):
+    digest: str = Field(pattern="^[0-9a-f]{64}$")
+    expires_epoch: int = Field(gt=0, le=253402300799)
+
+
+def operator(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> None:
+    expected = os.environ.get("SPILLWAY_OPERATOR_TOKEN", "")
+    if (
+        len(expected) < 32
+        or credentials is None
+        or not secrets.compare_digest(credentials.credentials.encode(), expected.encode())
+    ):
+        raise HTTPException(403, "Operator approval required")
 
 
 class Manifest(BaseModel):
@@ -93,3 +114,37 @@ def repeat(run_id: UUID, db: Database) -> dict:
         return storage.repeat(db, run_id)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/runs/{run_id}/review")
+def review(
+    run_id: UUID, db: Database, expires_epoch: Annotated[int, Query(gt=0, le=253402300799)]
+) -> dict:
+    try:
+        return approvals.review(db, show(run_id, db), expires_epoch)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/runs/{run_id}/approve", dependencies=[Depends(operator)])
+def approve(run_id: UUID, decision: Decision, db: Database) -> dict:
+    try:
+        return approvals.approve(db, run_id, decision.digest, decision.expires_epoch)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(409, "Approval inputs unavailable") from exc
+
+
+@app.post("/runs/{run_id}/queue")
+def queue(run_id: UUID, db: Database) -> dict:
+    try:
+        return approvals.enqueue(db, run_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(409, "Queue inputs unavailable") from exc

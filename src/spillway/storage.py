@@ -37,9 +37,12 @@ def read_run(db: Connection, run_id: UUID) -> dict[str, Any]:
         db.execute(
             text("""
             SELECT r.*, s.parent_id, s.settings, s.hypothesis, s.prediction, s.changed_key,
-                   e.name, e.snapshot, e.source_revision, e.catalogue_digest
+                   e.name, e.snapshot, e.source_revision, e.catalogue_digest,
+                   a.approved_at, a.expires_at, a.approved_by, a.digest AS approval_digest,
+                   a.envelope AS approved_specification
             FROM runs r JOIN specifications s ON s.id=r.specification_id
-            JOIN experiments e ON e.id=r.experiment_id WHERE r.id=:id
+            JOIN experiments e ON e.id=r.experiment_id
+            LEFT JOIN approvals a ON a.run_id=r.id WHERE r.id=:id
         """),
             {"id": run_id},
         )

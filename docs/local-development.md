@@ -33,7 +33,7 @@ Start at the repository root with a clean, committed benchmark and catalogue.
 `make db` starts PostgreSQL 16 on loopback port 55432 and applies Alembic
 migrations. `make api` serves [interactive API docs](http://127.0.0.1:8765/docs).
 The default Compose password is public and intended for local development only.
-Keep the unauthenticated API and database on a trusted machine. Set
+Keep the API and database on a trusted machine. Only approval requires a token. Set
 `SPILLWAY_DATABASE_URL` to use a separate PostgreSQL database with psycopg.
 
 With a tiny snapshot already generated, run in another terminal:
@@ -58,12 +58,50 @@ The tiny dataset exercises proposal creation; use a calibrated input to test
 performance. The percentage above is a prediction. Repeating creates a distinct
 proposal with the same specification. Requests never launch a Spark application.
 The database records the manifest and digest, source revision and knob catalogue
-digest. The future executor must recheck the files and bind resource limits and
-approval before submission. Historical manual runs remain in `EXPERIMENTS.md`.
+digest. Historical manual runs remain in `EXPERIMENTS.md`.
 
 `make test-integration` applies migrations and runs API tests in isolated
 transactional schemas. The recovery function quarantines expired worker leases;
 it still needs a worker to invoke it and reconcile Spark application evidence.
+
+## Approve and queue one run
+
+Run `make db` after updating to apply migration 0002. Provide the same randomly
+generated `SPILLWAY_OPERATOR_TOKEN` (at least 32 characters) to `make api` and
+the trusted operator CLI through a private environment. The API reads the token
+at runtime and refuses approvals when it is absent or too short. For example,
+in one trusted shell with a fresh API instance:
+
+```sh
+export SPILLWAY_OPERATOR_TOKEN="$(openssl rand -hex 32)"
+make api &
+# Once the API is listening, select an existing proposed run:
+uv run spillway runs
+RUN='<proposed run UUID>'
+uv run spillway approve "$RUN" --minutes 30
+uv run spillway show "$RUN"
+```
+
+Review the exact change, source commit, manifest, limits, prediction, output
+and UTC deadline. Declining leaves the proposal unchanged. Confirming writes an
+immutable approval for that run and prepares a local branch and checkout under
+`.spillway/worktrees/exp-<experiment UUID>/<specification UUID>/`.
+Repeats share the checkout and require independent approval. A checkout may
+remain on disk if a later database operation fails. Spillway never resets it.
+
+From a client without the token, `uv run spillway queue "$RUN"` can queue an
+approved run once. The API checks the worktree, catalogue, manifest and every
+Parquet digest again. Changed files cause a conflict. A deadline is absolute
+and can be at most three hours out; each run is capped at 30 minutes within
+that window. An expired approval stays on record. Use `repeat` to propose a
+new execution. Queuing currently stops at the database state transition.
+The future worker must recheck approval and the deadline at dispatch.
+
+**Trust boundary:** every client with the token acts as `local-operator`.
+The token protects the HTTP approval route only. Keep it out of agent
+environments, command arguments and source control. A process with direct
+database, host shell or Docker access can bypass the API. Use a restricted
+agent environment before enabling unattended execution.
 
 ## Inspect completed runs
 

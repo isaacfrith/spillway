@@ -1,4 +1,7 @@
 import json
+import os
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.error import URLError
@@ -21,12 +24,14 @@ app.add_typer(experiment, name="experiment")
 app.add_typer(variant, name="variant")
 
 
-def request(path: str, body: dict | None = None) -> None:
+def fetch(path: str, body: dict | None = None, *, token: str | None = None) -> dict:
     try:
         response = httpx.request(
             "GET" if body is None else "POST",
             f"http://127.0.0.1:8765{path}",
             json=body,
+            headers={"Authorization": f"Bearer {token}"} if token else {},
+            timeout=120,
             trust_env=False,
         )
         response.raise_for_status()
@@ -36,7 +41,36 @@ def request(path: str, body: dict | None = None) -> None:
     except httpx.HTTPError as exc:
         typer.echo(f"Proposal API unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(json.dumps(response.json(), indent=2))
+    return response.json()
+
+
+def request(path: str, body: dict | None = None) -> None:
+    typer.echo(json.dumps(fetch(path, body), indent=2))
+
+
+@app.command("approve")
+def approve(run_id: UUID, minutes: Annotated[int, typer.Option(min=1, max=180)] = 30) -> None:
+    """Review a single proposal and authorise it until an absolute deadline."""
+    token = os.environ.get("SPILLWAY_OPERATOR_TOKEN")
+    if not token:
+        raise typer.BadParameter("Operator token required in the trusted operator environment")
+    expires = int(time.time()) + minutes * 60
+    review = fetch(f"/runs/{run_id}/review?expires_epoch={expires}")
+    typer.echo(json.dumps(review, indent=2))
+    deadline = datetime.fromtimestamp(expires, UTC).isoformat()
+    typer.confirm(f"Approve this single execution until {deadline}?", abort=True)
+    result = fetch(
+        f"/runs/{run_id}/approve",
+        {"digest": review["digest"], "expires_epoch": expires},
+        token=token,
+    )
+    typer.echo(json.dumps(result, indent=2))
+
+
+@app.command("queue")
+def queue(run_id: UUID) -> None:
+    """Queue an already approved run after rechecking the frozen inputs."""
+    request(f"/runs/{run_id}/queue", {})
 
 
 @experiment.command("create")

@@ -23,10 +23,12 @@ worker will share those modules. Runner, collector, artifact store and correctne
 isolate external dependencies. Each submission has a separate in-network driver,
 application identity and output directory.
 
-The planner resolves typed knobs and checks the input, source revision and catalogue.
-The worker verifies the frozen specification again before submission. The agent sees
-only a restricted client. A trusted human client grants approvals and promotes runs.
-An unrestricted local shell cannot provide this separation.
+The operator CLI previews a run and submits the reviewed digest with an absolute
+deadline. The API recomputes it under a database lock, prepares the pinned Git
+checkout and records approval. Queueing revalidates the checkout and data. The
+planned worker must verify the frozen specification again before submission.
+Approval is restricted by an operator token; host-level agent isolation and
+baseline promotion remain future work.
 
 The planned React UI receives server-sent events. The board shows occupied slots,
 variant cards, split proposals and the log. Compare shows deltas, plan changes and

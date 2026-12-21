@@ -9,9 +9,10 @@ the result with both the parent run and the original baseline.
 
 **[Development status](https://github.com/isaacfrith/spillway/milestones).**
 Local cluster checks, deterministic input generation, the [sessionizer](benchmarks/sessionize/)
-and full-output validation are available. A local FastAPI service stores proposals
-and lineage in PostgreSQL. Approval, execution scheduling, agent-driven runs and
-automatic notebook updates are still planned.
+and full-output validation are available. The local API stores proposals and
+lineage, records [operator approval](docs/local-development.md#approve-and-queue-one-run)
+and checks isolated worktrees before queueing. Queued runs stay in PostgreSQL.
+The scheduler, agent-driven execution and automatic notebook updates are still planned.
 
 ## Try the local lab
 

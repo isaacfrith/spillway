@@ -7,11 +7,11 @@ from pathlib import Path
 import duckdb
 
 
-def validate(snapshot: Path, output: Path, cap: int = 10_000) -> int:
-    """Return verified session count, raising on incomplete or inconsistent data."""
-    if cap < 1 or not (output / "_SUCCESS").is_file():
-        raise ValueError("Require a positive cap and a complete Spark output")
-    manifest = json.loads((snapshot / "manifest.json").read_text())
+def verified_files(snapshot: Path, manifest: dict) -> list[str]:
+    """Check the exact file set as well as individual digests before using a snapshot."""
+    names = {p.relative_to(snapshot).as_posix() for p in snapshot.rglob("*.parquet")}
+    if not names or names != set(manifest["files"]):
+        raise ValueError("Snapshot file set changed")
     paths: list[str] = []
     for name, expected in manifest["files"].items():
         path = (snapshot / name).resolve()
@@ -21,6 +21,15 @@ def validate(snapshot: Path, output: Path, cap: int = 10_000) -> int:
             if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
                 raise ValueError(f"Snapshot checksum mismatch: {name}")
         paths.append(str(path))
+    return paths
+
+
+def validate(snapshot: Path, output: Path, cap: int = 10_000) -> int:
+    """Return verified session count, raising on incomplete or inconsistent data."""
+    if cap < 1 or not (output / "_SUCCESS").is_file():
+        raise ValueError("Require a positive cap and a complete Spark output")
+    manifest = json.loads((snapshot / "manifest.json").read_text())
+    paths = verified_files(snapshot, manifest)
     with duckdb.connect(config={"threads": 4, "memory_limit": "4GB"}) as db:
         db.read_parquet(paths).create_view("events")
         db.read_parquet(str(output / "*.parquet")).create_view("actual")
