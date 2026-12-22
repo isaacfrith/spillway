@@ -1,0 +1,172 @@
+.exploreTime {
+  margin-top: 12px;
+  color: var(--blue);
+}
+.phaseRow {
+  display: grid;
+  grid-template-columns: 105px 1fr 80px;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.phaseRow > div {
+  display: flex;
+  height: 22px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #f2f6fa;
+}
+.phaseRow b:last-child,
+.lane button b {
+  text-align: right;
+}
+.performance .before {
+  background: #92afd2;
+}
+.performance .active {
+  background: #185bd6;
+}
+.performance .between {
+  background: #e8a740;
+}
+.performance .after {
+  background: #805598;
+}
+.performance td,
+.performance th {
+  min-width: unset;
+  white-space: nowrap;
+  text-align: right;
+  padding: 10px 6px;
+}
+.performance td:first-child,
+.performance th:first-child {
+  text-align: left;
+}
+.performance td i {
+  border-radius: 2px;
+  margin-right: 4px;
+}
+.operators {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+.operators > div {
+  background: #f2f6fa;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.operators code {
+  overflow-wrap: anywhere;
+}
+.lane {
+  --col: 122px;
+  --end: 80px;
+  margin: 16px 0;
+  font-size: 14px;
+}
+.lane h4 {
+  margin: 12px 0;
+  font-size: 16px;
+}
+.lane button {
+  width: 100%;
+  border-color: transparent;
+  display: grid;
+  grid-template-columns: var(--col) 1fr var(--end);
+  gap: 8px;
+  text-align: left;
+  padding: 6px 0;
+}
+.lane small {
+  display: block;
+  font-size: 12px;
+}
+.lane button[aria-pressed="true"] {
+  background: #eef5ff;
+  border-color: #a6c4f6;
+}
+.track {
+  display: block;
+  position: relative;
+  background: repeating-linear-gradient(
+    to right,
+    #dbe4ec 0 1px,
+    transparent 1px 25%
+  );
+  height: 34px;
+}
+.track span {
+  position: absolute;
+  top: 9px;
+  height: 16px;
+  min-width: 1px;
+  border-radius: 3px;
+  background: #185bd6;
+}
+.lane button[aria-pressed="true"] .track span {
+  background: #078474;
+}
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px calc(var(--end) + 8px) 12px calc(var(--col) + 8px);
+  font-size: 12px;
+  color: var(--muted);
+}
+.stageInfo {
+  border-left: 3px solid #078474;
+  padding: 14px;
+  background: #effaf6;
+}
+.stageInfo p {
+  margin: 4px 0;
+}
+.stageInfo dl {
+  margin: 12px 0 0;
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.stageInfo dl div {
+  display: block;
+  border: 0;
+  padding: 0;
+}
+.stageInfo dd {
+  font-weight: 600;
+  margin-top: 4px;
+}
+@media (max-width: 650px) {
+  .lane {
+    --col: 85px;
+    --end: 65px;
+    font-size: 12px;
+  }
+  .lane small {
+    font-size: 11px;
+  }
+  .phaseRow {
+    grid-template-columns: 76px 1fr 65px;
+    gap: 5px;
+    font-size: 12px;
+  }
+  article > .tabs {
+    gap: 11px;
+    flex-wrap: wrap;
+  }
+  article > .tabs button {
+    font-size: 13px;
+    padding-inline: 0;
+  }
+  .performance table {
+    font-size: 12px;
+  }
+}

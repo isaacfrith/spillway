@@ -299,13 +299,30 @@ def inspect_job(request: jobs.Source, snapshot: str | None = None) -> dict:
             plan = jobs.Transform.model_validate(result["transform"])
             datasets.compatible(db, plan)
             validation.reference_groups(db, plan)
+            counts = (
+                db.execute(
+                    """
+                SELECT count(*),count(*) FILTER(WHERE event_type = ?),
+                       (SELECT count(*) FROM expected) FROM events
+            """,
+                    [plan.event_type],
+                ).fetchone()
+                if plan.event_type
+                else db.execute("""
+                SELECT count(*),count(*),(SELECT count(*) FROM expected) FROM events
+            """).fetchone()
+            )
+            assert counts
             rows = db.execute("FROM expected ORDER BY ALL LIMIT 5")
             result["preview"] = {
+                "counts": {"input": counts[0], "filtered": counts[1], "groups": counts[2]},
                 "columns": [col[0] for col in rows.description],
                 "rows": rows.fetchall(),
                 "snapshot": snapshot or sample.name,
             }
-    except (ValueError, KeyError, OSError, duckdb.Error):
+    except ValueError as exc:
+        result["preview_issue"] = str(exc)
+    except (KeyError, OSError, duckdb.Error):
         result["preview_issue"] = "Preview unavailable. Check the snapshot, column names and types."
     return result
 

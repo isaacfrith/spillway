@@ -37,6 +37,7 @@ import {
 import "./style.css";
 import { Jobs, Contract } from "./Jobs";
 import "./experiments.css";
+import Performance from "./Performance";
 import { Datasets } from "./Datasets";
 
 const history = archive(data);
@@ -362,7 +363,7 @@ function Review({ run, close, done }) {
     </dialog>
   );
 }
-function Detail({ row, select, propose, desktop, parent }) {
+function Detail({ row, select, propose, desktop, parent, view }) {
   const [review, setReview] = useState(false),
     [notice, setNotice] = useState("");
   async function stop() {
@@ -374,7 +375,12 @@ function Detail({ row, select, propose, desktop, parent }) {
       setNotice(e.message);
     }
   }
-  const [tab, set] = useState("Overview");
+  const tab = ["Performance", "Compare", "Diagnosis"].includes(view)
+    ? view
+    : "Overview";
+  const set = (t) => {
+    location.hash = `Experiments/${row.id}/${t}`;
+  };
   const { value, error } = useData(JSON.stringify(row), async () => {
     if (row.archived) return [row, row, null];
     const url = `/runs/${row.id}`;
@@ -452,6 +458,15 @@ function Detail({ row, select, propose, desktop, parent }) {
                 <b>{changeText(r, parent)}</b>. {r.hypothesis}
               </p>
               <Outcome run={r} report={report} parent={parent} />
+              {summary.timeline?.stages && tab !== "Performance" && (
+                <button
+                  className="exploreTime"
+                  onClick={() => set("Performance")}
+                >
+                  <Activity size={16} />
+                  Explore stage timings
+                </button>
+              )}
               {r.execution === "proposed" && desktop && (
                 <p>
                   Review and run{" "}
@@ -487,13 +502,20 @@ function Detail({ row, select, propose, desktop, parent }) {
         </p>
       )}
       <div className="tabs">
-        {["Overview", "Compare", "Diagnosis"].map((t) => (
+        {[
+          "Overview",
+          ...(summary.timeline?.stages ? ["Performance"] : []),
+          "Compare",
+          "Diagnosis",
+        ].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => set(t)}>
             {t}
           </button>
         ))}
       </div>
-      {tab === "Compare" ? (
+      {tab === "Performance" ? (
+        <Performance report={report} parent={parent} run={r} />
+      ) : tab === "Compare" ? (
         <Compare run={r} report={report} select={select} />
       ) : tab === "Diagnosis" ? (
         <section>
@@ -1002,7 +1024,12 @@ function App() {
     const navigate = () => {
       setRoute(location.hash);
       open(false);
-      window.scrollTo(0, 0);
+      if (
+        !location.hash.match(
+          /^#Experiments\/[^/]+\/(Overview|Performance|Compare|Diagnosis)$/,
+        )
+      )
+        window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
@@ -1122,6 +1149,7 @@ function App() {
               <Detail
                 key={row.id}
                 row={row}
+                view={column}
                 parent={parentOf(row)}
                 select={select}
                 propose={open}

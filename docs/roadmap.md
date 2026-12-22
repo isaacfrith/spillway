@@ -15,4 +15,5 @@
 | M8 | Ship board, comparison and run detail views |
 | M8.5 | Register versioned local PySpark transformations and validate grouped event results |
 | M8.6 | Import CSV and Parquet, profile snapshots and create grouped jobs on a frozen version |
+| M8.7a | Edit PySpark with schema suggestions, preview row counts and inspect recorded Spark timelines |
 | M9 | Test remote labs and Spark Operator on Kubernetes |

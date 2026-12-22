@@ -131,17 +131,34 @@ count. **Validate job** computes a preview using the selected input. Register
 the job and select **New experiment** to review the snapshot before creating
 the baseline. Built-in benchmarks require generated event snapshots.
 
+## Read a Spark timeline
+
+Open a measured experiment and select **Performance**. The first chart groups
+elapsed time into four categories; it does not show their chronological order.
+The stage timeline below plots each attempt from submission to completion on
+a shared scale. Select an attempt for task counts, records read and written,
+shuffle traffic and spill. Labels describe I/O counters. Spark can change the
+stage numbering and the work in a stage between runs.
+
+Overlapping intervals count once. Before, between and after intervals cover
+the rest of the application duration. Missing or inconsistent timestamps hide
+the timeline. Use **Overview** for task percentiles. Changes in final plan
+operator counts help explain a hypothesis, but do not measure operator time.
+
 ## Import a PySpark job
 
 Run `make db` to apply migration 0007. Generate the tiny snapshot with
 `make data-tiny` if it does not exist. Start the dashboard as above.
 
-1. Open **Jobs**. Edit the example, paste a function or import a UTF-8 `.py`
+1. Open **Jobs**. Choose an input snapshot. Click a column to insert it or use
+   Ctrl+Space for suggestions. Edit the example, paste a function or import a UTF-8 `.py`
    file (64 KiB maximum). Remove secrets and private information first. The
    local API exposes saved source to other clients with access to this lab.
 2. Choose **Validate job**. This parses the source without importing it. If
-   `events-v1-tiny-42-128` is installed, DuckDB shows up to five expected
-   groups. Validation alone does not store a version or submit work.
+   the selected input is compatible, DuckDB shows the input, filtered and grouped
+   counts plus up to five expected groups. These are logical transformations.
+   Only Spark execution produces measured stages. Validation alone does not
+   store a version or submit work.
 3. Choose **Register version**. Identical text under the same name reuses
    the existing version. **Edit as new version** preserves the earlier source.
 4. Select **New experiment**, choose a snapshot, then **Create baseline**.

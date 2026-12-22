@@ -9,6 +9,44 @@ import {
   Copy,
 } from "lucide-react";
 import "./jobs.css";
+const Editor = React.lazy(() => import("./Editor"));
+import { Database, Filter, Layers, Table2 } from "lucide-react";
+
+function Flow({ plan, counts }) {
+  const steps = [
+    [Database, "Read", counts.input, "Source rows"],
+    ...(plan.event_type
+      ? [[Filter, "Filter", counts.filtered, `Keep ${plan.event_type} events`]]
+      : []),
+    [Layers, "Group", counts.groups, plan.keys.join(", ")],
+    [
+      Table2,
+      "Output",
+      counts.groups,
+      plan.total ? `Sum ${plan.total}` : "Count per group",
+    ],
+  ];
+  return (
+    <div className="previewFlow">
+      <h3>Data flow · DuckDB preview</h3>
+      <div className="flow">
+        {steps.map(([Icon, title, n, detail]) => (
+          <div key={title}>
+            <span>
+              <Icon size={16} /> {title}
+            </span>
+            <b>{n.toLocaleString()}</b>
+            <small>{detail}</small>
+          </div>
+        ))}
+      </div>
+      <small>
+        Counts across the selected snapshot. Spark stages and timings appear
+        after a run.
+      </small>
+    </div>
+  );
+}
 
 const example = `def transform(events):
     return (
@@ -33,22 +71,28 @@ export function Contract({ job }) {
       <strong>
         <CheckCircle2 size={17} /> Supported transformation
       </strong>
-      <dl>
-        <div>
-          <dt>Input</dt>
-          <dd>
-            {plan.event_type ? `Only ${plan.event_type} events` : "All rows"}
-          </dd>
-        </div>
-        <div>
-          <dt>Group by</dt>
-          <dd>{plan.keys.join(", ")}</dd>
-        </div>
-        <div>
-          <dt>Result</dt>
-          <dd>{plan.total ? `Sum of ${plan.total}` : "Row count"} per group</dd>
-        </div>
-      </dl>
+      {job.preview?.counts ? (
+        <Flow plan={plan} counts={job.preview.counts} />
+      ) : (
+        <dl>
+          <div>
+            <dt>Input</dt>
+            <dd>
+              {plan.event_type ? `Only ${plan.event_type} events` : "All rows"}
+            </dd>
+          </div>
+          <div>
+            <dt>Group by</dt>
+            <dd>{plan.keys.join(", ")}</dd>
+          </div>
+          <div>
+            <dt>Result</dt>
+            <dd>
+              {plan.total ? `Sum of ${plan.total}` : "Row count"} per group
+            </dd>
+          </div>
+        </dl>
+      )}
       <p>DuckDB checks every group and value against the original snapshot.</p>
       {job.preview && (
         <>
@@ -83,7 +127,57 @@ export function Contract({ job }) {
   );
 }
 
-export function Jobs({ api, propose, snapshot, column }) {
+export function Jobs({ api, propose, snapshot: initial, column }) {
+  const [snapshot, setSnapshot] = useState(initial || ""),
+    [inputs, setInputs] = useState([]),
+    [columns, setColumns] = useState([]),
+    [schemaError, schemaIssue] = useState("");
+  const editor = useRef(null);
+  const [revision, reset] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api("/datasets")
+      .then((items) => {
+        if (!active) return;
+        const valid = items.filter((d) => !d.issue);
+        setInputs(valid);
+        setSnapshot(
+          (s) =>
+            s ||
+            valid.find((d) => d.name.startsWith("events-v1-tiny-"))?.name ||
+            valid[0]?.name ||
+            "",
+        );
+      })
+      .catch((e) => active && schemaIssue(e.message));
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!snapshot) return;
+    let active = true;
+    setColumns([]);
+    schemaIssue("");
+    api(`/datasets/${encodeURIComponent(snapshot)}`)
+      .then((d) => active && setColumns(d.columns))
+      .catch((e) => active && schemaIssue(e.message));
+    return () => {
+      active = false;
+    };
+  }, [snapshot]);
+  function insert(key) {
+    const view = editor.current;
+    if (!view) return;
+    const from = view.state.selection.main.from;
+    const before = view.state.sliceDoc(Math.max(0, from - 1), from);
+    view.dispatch(
+      view.state.replaceSelection(
+        ['"', "'", "."].includes(before) ? key : `"${key}"`,
+      ),
+    );
+    view.focus();
+  }
   const suggested =
     snapshot && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(column || "");
   const [jobs, setJobs] = useState([]),
@@ -112,6 +206,7 @@ export function Jobs({ api, propose, snapshot, column }) {
     };
   }, []);
   function edit(title, text) {
+    reset((n) => n + 1);
     setName(title);
     setSource(text);
     setSelected(null);
@@ -150,6 +245,7 @@ export function Jobs({ api, propose, snapshot, column }) {
     });
   }
   function load(job) {
+    reset((n) => n + 1);
     setSelected(job);
     setSource(job.source);
     setName(job.name);
@@ -166,11 +262,10 @@ export function Jobs({ api, propose, snapshot, column }) {
     <>
       <div className="line heading">
         <div>
-          <h1>Spark jobs</h1>
+          <h1>Job workspace</h1>
           <p>
-            {snapshot
-              ? `Selected input: ${snapshot}`
-              : "Register a PySpark transformation and test it against a frozen snapshot."}
+            Choose an input, edit the transformation and validate it to see how
+            rows move through the job.
           </p>
         </div>
         <input ref={file} hidden type="file" accept=".py" onChange={upload} />
@@ -185,6 +280,43 @@ export function Jobs({ api, propose, snapshot, column }) {
       </div>
       <div className="layout jobs">
         <aside>
+          <label>
+            Input snapshot
+            <select
+              disabled={busy}
+              value={snapshot}
+              onChange={(e) => {
+                setSnapshot(e.target.value);
+                setPreview(selected);
+              }}
+            >
+              {inputs.map((d) => (
+                <option value={d.name} key={d.name}>
+                  {d.created ? `${d.dataset} · ${d.name.slice(-8)}` : d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {schemaError ? (
+            <p role="alert">{schemaError}</p>
+          ) : columns.length ? (
+            <details open className="schema">
+              <summary>Columns ({columns.length})</summary>
+              {!selected && <p>Click to insert at the cursor.</p>}
+              {columns.map((c) => (
+                <button
+                  key={c.name}
+                  disabled={busy || !!selected}
+                  onClick={() => insert(c.name)}
+                >
+                  <span>{c.name}</span>
+                  <small>{c.type}</small>
+                </button>
+              ))}
+            </details>
+          ) : (
+            <p>{snapshot ? "Reading schema…" : "No snapshot selected"}</p>
+          )}
           <div className="line">
             <h3>Job versions</h3>
             <button
@@ -233,7 +365,7 @@ export function Jobs({ api, propose, snapshot, column }) {
         <article>
           <div className="line">
             <h2>
-              {selected ? `${name} · v${selected.version}` : "Import a job"}
+              {selected ? `${name} · v${selected.version}` : "PySpark editor"}
             </h2>
             {selected && (
               <button onClick={() => edit(name, source)} disabled={busy}>
@@ -253,17 +385,40 @@ export function Jobs({ api, propose, snapshot, column }) {
               />
             </label>
           )}
-          <label>
-            PySpark source
-            <textarea
-              className="source"
-              spellCheck={false}
-              readOnly={!!selected || busy}
-              value={source}
-              onChange={(e) => edit(name, e.target.value)}
-              placeholder="Paste your transform(events) function here"
+          <React.Suspense fallback={<p>Opening editor…</p>}>
+            <Editor
+              key={revision}
+              {...{ source, columns, editor }}
+              locked={!!selected || busy}
+              onEdit={(text) => {
+                setSource(text);
+                setPreview(null);
+                setError("");
+              }}
             />
-          </label>
+          </React.Suspense>
+          <div className="line editorTools">
+            <small>
+              {selected ? "Read-only version" : "Ctrl + Space for suggestions"}
+            </small>
+            <button
+              className="primary"
+              disabled={busy || !source.trim()}
+              onClick={() =>
+                perform(async () => {
+                  const result = await api(
+                    snapshot
+                      ? `/jobs/validate?snapshot=${encodeURIComponent(snapshot)}`
+                      : "/jobs/validate",
+                    { source },
+                  );
+                  setPreview(result);
+                })
+              }
+            >
+              {busy ? "Working…" : "Validate job"}
+            </button>
+          </div>
           {!selected && (
             <>
               <p className="muted">
@@ -300,26 +455,6 @@ export function Jobs({ api, propose, snapshot, column }) {
           )}
           {error && <p role="alert">{error}</p>}
           <div className="line actions">
-            {!selected && !preview && (
-              <button
-                className="primary"
-                disabled={busy || !source.trim()}
-                onClick={() =>
-                  perform(async () =>
-                    setPreview(
-                      await api(
-                        snapshot
-                          ? `/jobs/validate?snapshot=${encodeURIComponent(snapshot)}`
-                          : "/jobs/validate",
-                        { source },
-                      ),
-                    ),
-                  )
-                }
-              >
-                Validate job
-              </button>
-            )}
             {!selected && preview && (
               <button
                 className="primary"

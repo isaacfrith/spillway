@@ -20,18 +20,104 @@
   justify-content: start;
   border-top: 1px solid var(--line);
 }
-.jobs .source {
-  width: 100%;
-  min-height: 215px;
-  resize: vertical;
-  padding: 18px 20px;
-  background: #102d48;
-  color: #d9f6f6;
+.jobs article {
+  min-width: 0;
+}
+.codeHost {
+  margin: 16px 0 10px;
+}
+.codeHost .cm-editor {
+  border-radius: 9px;
+  overflow: hidden;
+}
+.codeHost .cm-scroller {
+  min-height: 198px;
+  max-height: 450px;
   font:
-    14px/1.8 ui-monospace,
-    Menlo,
+    14px/1.8 Menlo,
     monospace;
-  tab-size: 4;
+}
+.codeHost .cm-content {
+  padding: 12px 0;
+}
+.codeHost .cm-gutters {
+  padding-top: 0;
+}
+.editorTools {
+  margin-bottom: 14px;
+}
+.jobs .schema {
+  margin: 14px 0 22px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.jobs .schema button {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  padding: 7px 5px;
+}
+.jobs .schema small {
+  font-size: 11px;
+}
+.previewFlow {
+  margin: 15px 0;
+}
+.flow {
+  display: flex;
+  gap: 20px;
+  margin: 12px 0;
+}
+.flow > div {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: white;
+  border: 1px solid #b6dfd2;
+  border-radius: 8px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.flow > div + div:before {
+  content: "→";
+  position: absolute;
+  left: -18px;
+  top: 40%;
+  color: #076750;
+}
+.flow span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #076750;
+  font-weight: 600;
+}
+.flow b {
+  display: block;
+  font-size: 21px;
+  letter-spacing: -0.6px;
+  margin: 8px 0;
+}
+@media (max-width: 1000px) {
+  .flow {
+    flex-direction: column;
+  }
+  .flow > div + div:before {
+    content: "↓";
+    top: -20px;
+    left: 20px;
+  }
+  .flow > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .flow b {
+    margin: 0;
+    font-size: 17px;
+  }
 }
 .jobs summary {
   color: var(--blue);
@@ -65,9 +151,8 @@
   .jobs aside {
     margin-bottom: 16px;
   }
-  .jobs .source {
+  .codeHost .cm-scroller {
     font-size: 12px;
-    padding: 12px;
   }
   .jobs article {
     padding: 16px;

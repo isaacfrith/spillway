@@ -1,5 +1,7 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+await mkdir("../.spillway/screenshots", { recursive: true });
 
 const browser = await chromium.launch({ channel: "chrome" });
 try {
@@ -17,7 +19,7 @@ try {
     await page.getByText("Stage 3", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
     await page.screenshot({
-      path: `../.spillway/board-${width}.png`,
+      path: `../.spillway/screenshots/board-${width}.png`,
       fullPage: true,
     });
     await click(/Early session cap/);
@@ -37,25 +39,33 @@ try {
     await page.getByText("Largest group").waitFor();
     assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
     await page.screenshot({
-      path: `../.spillway/datasets-${width}.png`,
+      path: `../.spillway/screenshots/datasets-${width}.png`,
       fullPage: true,
     });
     await page.getByLabel("Group by column").selectOption("country");
     await click("Create job");
     assert.match(
-      await page.getByLabel("PySpark source").inputValue(),
+      await page.getByLabel("PySpark source").innerText(),
       /groupBy\("country"\)/,
     );
     await click("Validate job");
     await page.getByText(/DuckDB preview on/).waitFor();
+    await page.getByText(/Data flow · DuckDB/).waitFor();
     await click("Jobs");
     await click("Validate job");
     await page.getByText("Supported transformation").waitFor();
     assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
     await page.screenshot({
-      path: `../.spillway/jobs-${width}.png`,
+      path: `../.spillway/screenshots/jobs-${width}.png`,
       fullPage: true,
     });
+    await page.getByRole("button", { name: /^country VARCHAR/ }).click();
+    assert.ok(
+      (await page.getByLabel("PySpark source").innerText()).startsWith(
+        '"country"',
+      ),
+    );
+    assert.equal(await page.getByText("Register version").count(), 0);
     await page.locator('input[type="file"]').setInputFiles({
       name: "sample.py",
       mimeType: "text/x-python",
@@ -105,7 +115,24 @@ try {
     route.fulfill({
       json: {
         verdict: "supported",
-        summary: { metrics: { output_files: 8 } },
+        summary: {
+          metrics: { output_files: 8 },
+          timeline: {
+            duration: 100,
+            parts: { before: 10, active: 70, between: 0, after: 20 },
+            stages: [
+              {
+                stage: 2,
+                attempt: 0,
+                start: 10,
+                end: 80,
+                numTasks: 12,
+                outputRecords: 10,
+                status: "COMPLETE",
+              },
+            ],
+          },
+        },
         parent: reference("fixture2", 16),
         original_baseline: reference("fixture3", 32),
       },
@@ -117,6 +144,9 @@ try {
   await page.reload();
   await click(/Comparison fixture/);
   await page.getByRole("heading", { name: run.name }).waitFor();
+  await click("Explore stage timings");
+  await page.getByText(/12 tasks/).waitFor();
+  await page.getByText(/Comparable timings are unavailable/).waitFor();
   await click("Compare");
   await page.getByText("-8 (-50.0%)").waitFor();
   await page.getByLabel("Compare with").selectOption("original_baseline");

@@ -1,5 +1,6 @@
 """Compute comparisons from durable snapshots without contacting Spark."""
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Connection, text
@@ -7,12 +8,82 @@ from sqlalchemy import Connection, text
 from spillway import storage
 
 
+def timeline(stages: list[dict], start: int | None, duration: int | None) -> dict:
+    """Partition wall time by the union of recorded stage intervals."""
+    if start is None or not duration or duration < 0:
+        return {}
+    rows = []
+
+    def offset(value: str) -> int:
+        stamp = datetime.fromisoformat(value.replace("GMT", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError("Missing time zone")
+        return round(stamp.timestamp() * 1000) - start
+
+    for stage in stages:
+        if stage.get("status") == "SKIPPED":
+            continue
+        try:
+            begin = offset(stage["submissionTime"])
+            end = offset(stage["completionTime"])
+        except (KeyError, AttributeError, ValueError):
+            return {}
+        if not 0 <= begin <= end <= duration:
+            return {}
+        rows.append(
+            {
+                "stage": stage["stageId"],
+                "attempt": stage["attemptId"],
+                "start": begin,
+                "end": end,
+                **{
+                    key: stage.get(key)
+                    for key in (
+                        "status",
+                        "numTasks",
+                        "inputRecords",
+                        "outputRecords",
+                        "shuffleReadRecords",
+                        "shuffleWriteRecords",
+                        "diskBytesSpilled",
+                    )
+                },
+            }
+        )
+    if not rows:
+        return {}
+    rows.sort(key=lambda row: row["start"])
+    first = cursor = rows[0]["start"]
+    active = 0
+    for row in rows:
+        active += max(0, row["end"] - max(cursor, row["start"]))
+        cursor = max(cursor, row["end"])
+    return {
+        "stages": rows,
+        "duration": duration,
+        "parts": {
+            "before": first,
+            "active": active,
+            "between": cursor - first - active,
+            "after": duration - cursor,
+        },
+    }
+
+
 def report(db: Connection, key: UUID) -> dict:
     run = storage.read_run(db, key)
-    run["summary"] = (
-        db.scalar(text("SELECT summary FROM metric_snapshots WHERE run_id=:key"), {"key": key})
-        or {}
-    )
+    saved = db.execute(
+        text("""
+        SELECT summary,raw->'stages',raw#>'{application,attempts,0,startTimeEpoch}'
+        FROM metric_snapshots WHERE run_id=:key
+    """),
+        {"key": key},
+    ).first()
+    run["summary"] = saved[0] if saved else {}
+    if saved:
+        run["summary"]["timeline"] = timeline(
+            saved[1] or [], saved[2], saved[0].get("metrics", {}).get("duration_ms")
+        )
     if run["benchmark"] == "files":
         run["summary"].setdefault("metrics", {})["output_files"] = run["output_files"]
         run["summary"]["output_files_source"] = "Validated Parquet files in the retained output"
@@ -68,6 +139,7 @@ def differences(run: dict, reference: dict) -> dict:
         "overlap": run["overlap"] or reference["overlap"],
         "metrics": rows,
         "reference_plans": a.get("plans", []),
+        "timeline": a.get("timeline", {}),
     }
 
 

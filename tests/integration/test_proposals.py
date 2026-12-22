@@ -348,6 +348,7 @@ def test_dataset_experiment(lab: tuple[TestClient, dict], db: Connection) -> Non
     source = 'def transform(events):\n    return events.groupBy("region").count()'
     preview = client.post(f"/jobs/validate?snapshot={key}", json={"source": source}).json()
     assert preview["preview"]["rows"] == [["north", 2], ["south", 1]]
+    assert preview["preview"]["counts"] == {"input": 3, "filtered": 3, "groups": 2}
     job = client.post("/jobs", json={"name": "Counts", "source": source}).json()
     url = f"/jobs/{job['id']}/experiments"
     assert client.post(url, json={**body, "snapshot": "events-v1-tiny-42-128"}).status_code == 409
