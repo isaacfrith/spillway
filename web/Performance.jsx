@@ -127,7 +127,7 @@ function Operators({ plans, reference }) {
     </section>
   );
 }
-export default function Performance({ report, parent, run }) {
+export default function Performance({ report, parent, run, graph }) {
   const [base, setBase] = useState("parent");
   const data = report.summary.timeline,
     ref = report[base],
@@ -135,7 +135,7 @@ export default function Performance({ report, parent, run }) {
   const comparable =
     ref?.metrics.duration_ms?.quality === "comparable" &&
     run.metrics === "complete" &&
-    (base !== "parent" || parent?.metrics === "complete");
+    ref.availability === "complete";
   const compare = comparable && other?.stages?.length > 0;
   const name =
     base === "parent" ? parent?.title || "Parent" : "Original baseline";
@@ -242,6 +242,11 @@ export default function Performance({ report, parent, run }) {
         plans={report.summary.plans}
         reference={compare ? ref.reference_plans : null}
       />
+      {report.summary.graphs?.length > 0 && (
+        <button className="exploreTime" onClick={graph}>
+          Open execution graph
+        </button>
+      )}
       <section>
         <h3>Stage timeline</h3>
         <p>

@@ -1,11 +1,44 @@
 """Compute comparisons from durable snapshots without contacting Spark."""
 
+import re
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Connection, text
 
 from spillway import storage
+
+
+def execution_graphs(executions: list[dict]) -> list[dict]:
+    """Keep recorded SQL edges, operator counters and explicit task references."""
+    graphs = []
+    for sql in executions:
+        nodes = {n["nodeId"]: n for n in sql.get("nodes", []) if isinstance(n.get("nodeId"), int)}
+        edges = [
+            [e["fromId"], e["toId"]]
+            for e in sql.get("edges", [])
+            if e.get("fromId") in nodes and e.get("toId") in nodes
+        ]
+        # Spark also lists codegen containers without any graph edges.
+        connected = {n for pair in edges for n in pair}
+        operators = []
+        for key, node in nodes.items():
+            if key not in connected and len(nodes) > 1:
+                continue
+            name = node.get("nodeName", "").split(" ", 1)[0]
+            if not re.fullmatch(r"[A-Za-z0-9_]+", name):
+                name = "Operator"
+            counters = []
+            refs = set()
+            for metric in node.get("metrics", []):
+                value = str(metric.get("value") or "")
+                refs.update(re.findall(r"\(stage (\d+\.\d+): task \d+\)", value))
+                if value:
+                    counters.append([metric["name"], value])
+            operators.append({"id": key, "name": name, "metrics": counters, "stages": sorted(refs)})
+        if operators:
+            graphs.append({"execution": sql["id"], "nodes": operators, "edges": edges})
+    return graphs
 
 
 def timeline(stages: list[dict], start: int | None, duration: int | None) -> dict:
@@ -45,6 +78,8 @@ def timeline(stages: list[dict], start: int | None, duration: int | None) -> dic
                         "outputRecords",
                         "shuffleReadRecords",
                         "shuffleWriteRecords",
+                        "shuffleReadBytes",
+                        "shuffleWriteBytes",
                         "diskBytesSpilled",
                     )
                 },
@@ -74,13 +109,14 @@ def report(db: Connection, key: UUID) -> dict:
     run = storage.read_run(db, key)
     saved = db.execute(
         text("""
-        SELECT summary,raw->'stages',raw#>'{application,attempts,0,startTimeEpoch}'
+        SELECT summary,raw->'stages',raw#>'{application,attempts,0,startTimeEpoch}',raw->'sql'
         FROM metric_snapshots WHERE run_id=:key
     """),
         {"key": key},
     ).first()
     run["summary"] = saved[0] if saved else {}
     if saved:
+        run["summary"]["graphs"] = execution_graphs(saved[3] or [])
         run["summary"]["timeline"] = timeline(
             saved[1] or [], saved[2], saved[0].get("metrics", {}).get("duration_ms")
         )
@@ -140,6 +176,8 @@ def differences(run: dict, reference: dict) -> dict:
         "metrics": rows,
         "reference_plans": a.get("plans", []),
         "timeline": a.get("timeline", {}),
+        "graphs": a.get("graphs", []),
+        "availability": reference.get("metrics"),
     }
 
 

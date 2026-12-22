@@ -145,6 +145,23 @@ the rest of the application duration. Missing or inconsistent timestamps hide
 the timeline. Use **Overview** for task percentiles. Changes in final plan
 operator counts help explain a hypothesis, but do not measure operator time.
 
+## Explore the execution graph
+
+Select **Graph** on a run with captured Spark SQL nodes. Switch between the
+selected run and its references, then choose a SQL execution. Arrows follow
+the saved SQL plan from inputs toward output. **Expand SQL paths** reveals
+projections, column-to-row conversions and adaptive shuffle reads that the
+compact view folds into single paths. Spark's unconnected code generation
+containers are omitted. Green marks indicate an operator type absent from
+the comparison run's captured plans when elapsed times are comparable.
+
+Select a node to inspect its counters. Use **Stages to investigate** to rank
+stage attempts across the application by wall time, shuffle reads, shuffle
+writes or disk spill. Selecting a stage outlines operators whose metrics cite
+a task from that attempt. Missing references are common. An operator can
+cite more than one stage, and a stage can include many operators. Task totals
+can include parallel work. Use **Performance** for elapsed time comparisons.
+
 ## Import a PySpark job
 
 Run `make db` to apply migration 0007. Generate the tiny snapshot with

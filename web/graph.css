@@ -1,0 +1,153 @@
+.graphPanel > select {
+  margin: 12px 0;
+}
+.graphPanel button[aria-pressed="true"] {
+  color: #164993;
+  border-color: #185bd6;
+  background: #edf5ff;
+}
+.graphPanel button {
+  font-size: 14px;
+}
+.mapTools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+}
+.mapTools input {
+  margin: 0;
+  width: auto;
+}
+.unique {
+  background: #099279;
+}
+.graphLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(220px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.canvas {
+  max-height: 595px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(#cedde9 0.8px, transparent 0.8px) 0 0/16px 16px,
+    #f5f9fd;
+  border-radius: 10px;
+  padding: 10px 0;
+}
+.canvas .op {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  justify-content: center;
+  padding: 8px 9px;
+  text-align: left;
+  box-shadow: 0 2px 3px #102d4810;
+}
+.op span,
+.op small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.op svg {
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.op.only {
+  box-shadow: inset 4px 0 #099279;
+}
+.op.linked {
+  outline: 2px solid #dc861c;
+  outline-offset: 1px;
+}
+.inspector {
+  background: #f2f6fa;
+  padding: 16px;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+  max-height: 595px;
+  overflow: auto;
+  font-size: 14px;
+}
+.inspector code {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.inspector dl {
+  margin: 0;
+}
+.inspector dl div {
+  display: block;
+  border-color: #d4dfeb;
+}
+.inspector dt {
+  font-size: 13px;
+}
+.inspector dd {
+  font-weight: 550;
+  margin-top: 4px;
+  white-space: pre-line;
+}
+.hotspots button {
+  display: grid;
+  grid-template-columns: 95px 1fr 95px;
+  width: 100%;
+  border-color: transparent;
+  text-align: left;
+  padding: 9px 6px;
+}
+.hotspots button b {
+  text-align: right;
+}
+.magnitude {
+  background: #edf2f7;
+  height: 11px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.magnitude span {
+  display: block;
+  background: #608bc8;
+  height: 100%;
+}
+.hotspots button[aria-pressed="true"] .magnitude span {
+  background: #185bd6;
+}
+.hotspots p {
+  font-size: 14px;
+}
+@media (max-width: 1100px) {
+  .graphLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inspector {
+    max-height: 280px;
+  }
+  .canvas {
+    max-height: 440px;
+  }
+  article > .tabs {
+    flex-wrap: wrap;
+    height: auto;
+  }
+}
+@media (max-width: 540px) {
+  .hotspots button {
+    grid-template-columns: 78px 1fr 78px;
+    font-size: 12px;
+  }
+  .canvas > div {
+    zoom: 0.77;
+  }
+  .graphPanel button {
+    font-size: 13px;
+  }
+}

@@ -38,6 +38,7 @@ import "./style.css";
 import { Jobs, Contract } from "./Jobs";
 import "./experiments.css";
 import Performance from "./Performance";
+const Graph = React.lazy(() => import("./Graph.jsx"));
 import { Datasets } from "./Datasets";
 
 const history = archive(data);
@@ -375,7 +376,7 @@ function Detail({ row, select, propose, desktop, parent, view }) {
       setNotice(e.message);
     }
   }
-  const tab = ["Performance", "Compare", "Diagnosis"].includes(view)
+  const tab = ["Performance", "Graph", "Compare", "Diagnosis"].includes(view)
     ? view
     : "Overview";
   const set = (t) => {
@@ -505,6 +506,7 @@ function Detail({ row, select, propose, desktop, parent, view }) {
         {[
           "Overview",
           ...(summary.timeline?.stages ? ["Performance"] : []),
+          ...(summary.graphs?.length ? ["Graph"] : []),
           "Compare",
           "Diagnosis",
         ].map((t) => (
@@ -513,8 +515,17 @@ function Detail({ row, select, propose, desktop, parent, view }) {
           </button>
         ))}
       </div>
-      {tab === "Performance" ? (
-        <Performance report={report} parent={parent} run={r} />
+      {tab === "Graph" ? (
+        <React.Suspense fallback={<p>Drawing SQL graph…</p>}>
+          <Graph report={report} parent={parent} run={r} />
+        </React.Suspense>
+      ) : tab === "Performance" ? (
+        <Performance
+          report={report}
+          parent={parent}
+          run={r}
+          graph={() => set("Graph")}
+        />
       ) : tab === "Compare" ? (
         <Compare run={r} report={report} select={select} />
       ) : tab === "Diagnosis" ? (
@@ -1026,7 +1037,7 @@ function App() {
       open(false);
       if (
         !location.hash.match(
-          /^#Experiments\/[^/]+\/(Overview|Performance|Compare|Diagnosis)$/,
+          /^#Experiments\/[^/]+\/(Overview|Performance|Graph|Compare|Diagnosis)$/,
         )
       )
         window.scrollTo(0, 0);

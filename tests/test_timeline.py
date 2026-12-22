@@ -1,4 +1,25 @@
-from spillway.comparison import timeline
+from spillway.comparison import execution_graphs, timeline
+
+
+def test_graph_uses_sql_edges_and_explicit_task_references() -> None:
+    sql = {
+        "id": 4,
+        "nodes": [
+            {
+                "nodeId": 4,
+                "nodeName": "Scan parquet",
+                "metrics": [{"name": "scan time", "value": "53 ms (stage 7.1: task 18)"}],
+            },
+            {"nodeId": 3, "nodeName": "WholeStageCodegen (1)"},
+            {"nodeId": 1, "nodeName": "Filter"},
+        ],
+        "edges": [{"fromId": 4, "toId": 1}, {"fromId": 4, "toId": 99}],
+    }
+    graph = execution_graphs([sql])[0]
+    assert graph["edges"] == [[4, 1]]
+    assert [n["name"] for n in graph["nodes"]] == ["Scan", "Filter"]
+    assert [n["stages"] for n in graph["nodes"]] == [["7.1"], []]
+    assert not execution_graphs([{**sql, "edges": []}])
 
 
 def test_union_and_missing_evidence() -> None:

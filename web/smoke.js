@@ -14,6 +14,35 @@ try {
   const click = (name) => page.getByRole("button", { name }).click();
   for (const width of [1360, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    if (process.env.SPILLWAY_JOIN_VARIANT) {
+      await page.goto(
+        `http://127.0.0.1:8766/dashboard/#Experiments/${process.env.SPILLWAY_JOIN_VARIANT}`,
+      );
+      await click("Graph");
+      const graph = page.locator(".graphPanel");
+      await graph
+        .getByText("Broadcast join", { exact: true })
+        .first()
+        .waitFor();
+      assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+      await graph.screenshot({
+        path: `../.spillway/screenshots/graph-${width}.png`,
+      });
+      await graph
+        .getByRole("button", { name: "Baseline", exact: true })
+        .click();
+      await graph
+        .getByText("Sort-merge join", { exact: true })
+        .first()
+        .waitFor();
+      await graph.getByLabel("Expand SQL paths").check();
+      await graph.getByLabel("Rank stages by").selectOption("read");
+      await graph.locator(".hotspots button").first().click();
+      await graph.locator(".op.linked").first().waitFor();
+      await graph.getByLabel("Rank stages by").selectOption("spill");
+      await graph.getByText(/All reported values are zero/).waitFor();
+      await click("All experiments");
+    }
     await click(/Calibration archive/);
     await click(/Session baseline/);
     await page.getByText("Stage 3", { exact: true }).waitFor();
@@ -117,6 +146,16 @@ try {
         verdict: "supported",
         summary: {
           metrics: { output_files: 8 },
+          graphs: [
+            {
+              execution: 1,
+              nodes: [
+                { id: 1, name: "Scan", metrics: [], stages: [] },
+                { id: 2, name: "WriteFiles", metrics: [], stages: ["2.0"] },
+              ],
+              edges: [[1, 2]],
+            },
+          ],
           timeline: {
             duration: 100,
             parts: { before: 10, active: 70, between: 0, after: 20 },
@@ -147,6 +186,11 @@ try {
   await click("Explore stage timings");
   await page.getByText(/12 tasks/).waitFor();
   await page.getByText(/Comparable timings are unavailable/).waitFor();
+  await click("Open execution graph");
+  await page.locator(".hotspots button").first().click();
+  await page.locator(".op.linked").getByText("Write files").waitFor();
+  await page.getByLabel("Rank stages by").selectOption("read");
+  await page.getByText("No measurements available.").waitFor();
   await click("Compare");
   await page.getByText("-8 (-50.0%)").waitFor();
   await page.getByLabel("Compare with").selectOption("original_baseline");
