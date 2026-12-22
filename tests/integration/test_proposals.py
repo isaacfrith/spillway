@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+import yaml
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -548,3 +550,158 @@ def test_agent_only_proposes_a_matched_rule(
     assert child["settings"]["session.cap.position"] == "before_window"
     assert child["execution"] == "proposed"
     assert client.post(f"/runs/{child['id']}/queue").status_code == 409
+
+
+def validation_plan(client: TestClient, snapshot: str) -> dict:
+    config = Path(__file__).resolve().parents[2] / "configs/validation.yaml"
+    body = yaml.safe_load(config.read_text())
+    body["snapshot"] = snapshot
+    response = client.post("/plans", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_validation_round(
+    lab: tuple[TestClient, dict], db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, baseline = lab
+    plan = validation_plan(client, baseline["snapshot"]["name"])
+    assert len(plan["runs"]) == 6
+    first = plan["runs"][0]
+    single = client.post(
+        f"/runs/{first['id']}/approve", json=decision(client, first), headers=OPERATOR
+    )
+    assert single.status_code == 409
+    path = f"/plans/{plan['id']}"
+    until = int(time.time()) + 600
+    preview = client.get(f"{path}/review?expires_epoch={until}").json()
+    body = {"expires_epoch": until, "digest": preview["digest"]}
+    assert client.post(f"{path}/start", json=body).status_code == 403
+    changed = {**body, "expires_epoch": until + 1}
+    assert client.post(f"{path}/start", json=changed, headers=OPERATOR).status_code == 409
+    assert db.scalar(text("SELECT count(*) FROM approvals")) == 0
+
+    def route(method: str, url: str, **options: Any) -> Any:
+        return client.request(method, url, json=options["json"], headers=options["headers"])
+
+    monkeypatch.setattr(cli.httpx, "request", route)
+    command = ["plan", "start", plan["id"]]
+    assert CliRunner().invoke(cli.app, command, input="n\n").exit_code != 0
+    assert db.scalar(text("SELECT count(*) FROM approvals")) == 0
+    accepted = CliRunner().invoke(cli.app, command, input="y\n")
+    assert accepted.exit_code == 0, accepted.exception
+    assert "exactly 6 runs" in accepted.stdout
+    assert client.post(f"{path}/start", json=body, headers=OPERATOR).status_code == 409
+    assert db.scalar(text("SELECT count(*) FROM approvals")) == 6
+
+    def snapshot(app_id: str) -> dict:
+        return {
+            "application": {
+                "name": app_id.replace("app-", "spillway-"),
+                "attempts": [{"duration": 900, "appSparkVersion": "3.5.5"}],
+            },
+            "stages": [
+                {
+                    "stageId": 0,
+                    "attemptId": 0,
+                    "status": "COMPLETE",
+                    "diskBytesSpilled": 1000,
+                    "numFailedTasks": 0,
+                    "memoryBytesSpilled": 0,
+                    "shuffleReadBytes": 0,
+                    "shuffleWriteBytes": 0,
+                }
+            ],
+            "sql": [],
+        }
+
+    monkeypatch.setattr(results.metrics, "capture", snapshot)
+    monkeypatch.setattr(results, "check_output", lambda run: "passed")
+    driver = SimulatedDriver()
+    # A larger worker budget must still respect the approved two-slot limit.
+    capacity = scheduler.Capacity(slots=3, cores=6, driver_mib=3072)
+    for count in (1, 2, 2, 1):
+        driver.state = "running"
+        while run := scheduler.claim(db, capacity):
+            worker.reconcile(db, run["id"], driver, initial=True)
+        active = scheduler.active_ids(db)
+        assert len(active) == count
+        driver.state = "exited"
+        for key in active:
+            worker.reconcile(db, key, driver)
+        assert scheduler.claim(db, capacity) is None
+        for _ in active:
+            assert results.next_result(db) in active
+    assert [str(key) for key in driver.launched] == [r["id"] for r in plan["runs"]]
+    final = client.get(path).json()
+    assert final["progress"] == {
+        "total": 6,
+        "dispatched": 6,
+        "peak_reservations": 2,
+        "validated": 6,
+        "failed": 0,
+        "cancelled": 0,
+    }
+    assert final["runs"][0]["measurements"]["disk_spill_bytes"] == 1000
+    assert all(r["correctness"] == "passed" and r["metrics"] == "complete" for r in final["runs"])
+    comparison = CliRunner().invoke(cli.app, ["compare", plan["runs"][1]["id"], "--json"])
+    assert comparison.exit_code == 0, comparison.exception
+    assert json.loads(comparison.stdout)["parent"]["reference_id"] == first["id"]
+    assert logbook.render(db).count("succeeded") == 6
+
+
+@pytest.mark.parametrize("failed_baseline", [True, False])
+def test_plan_stops_admission(
+    lab: tuple[TestClient, dict], db: Connection, failed_baseline: bool
+) -> None:
+    client, baseline = lab
+    plan = validation_plan(client, baseline["snapshot"]["name"])
+    path = f"/plans/{plan['id']}"
+    until = int(time.time()) + 600
+    preview = client.get(f"{path}/review?expires_epoch={until}").json()
+    body = {"expires_epoch": until, "digest": preview["digest"]}
+    assert client.post(f"{path}/start", json=body, headers=OPERATOR).status_code == 200
+    db.execute(
+        text("""
+        UPDATE runs SET execution='succeeded', correctness=:status, metrics='complete',
+        finished_at=clock_timestamp() WHERE id=:id
+    """),
+        {"status": "failed" if failed_baseline else "passed", "id": UUID(plan["runs"][0]["id"])},
+    )
+    if not failed_baseline:
+        for _ in range(2):
+            run = scheduler.claim(db, scheduler.Capacity())
+            assert run
+            driver = SimulatedDriver()
+            driver.state = "exited"
+            driver.exit_code = 1
+            worker.reconcile(db, run["id"], driver, initial=True)
+    assert scheduler.claim(db, scheduler.Capacity()) is None
+    final = client.get(path).json()
+    assert final["runs"][-1]["execution"] == "cancelled"
+    assert not any(row["execution"] == "queued" for row in final["runs"])
+
+
+def test_cancel_running_plan(lab: tuple[TestClient, dict], db: Connection) -> None:
+    client, baseline = lab
+    plan = validation_plan(client, baseline["snapshot"]["name"])
+    path = f"/plans/{plan['id']}"
+    until = int(time.time()) + 600
+    preview = client.get(f"{path}/review?expires_epoch={until}").json()
+    body = {"expires_epoch": until, "digest": preview["digest"]}
+    assert client.post(f"{path}/start", json=body, headers=OPERATOR).status_code == 200
+    run = scheduler.claim(db, scheduler.Capacity())
+    assert run
+    driver = SimulatedDriver()
+    worker.reconcile(db, run["id"], driver, initial=True)
+    reason = {"reason": "Stop the validation round"}
+    assert client.post(f"{path}/cancel", json=reason).status_code == 403
+    for _ in range(2):
+        result = client.post(f"{path}/cancel", json=reason, headers=OPERATOR).json()
+        assert result["progress"]["cancelled"] == 5
+        assert result["runs"][0]["execution"] == "cancellation_requested"
+        assert scheduler.active_ids(db) == [run["id"]]
+    driver.state = "exited"
+    worker.reconcile(db, run["id"], driver)
+    assert client.get(path).json()["progress"]["cancelled"] == 6
+    assert scheduler.claim(db, scheduler.Capacity()) is None

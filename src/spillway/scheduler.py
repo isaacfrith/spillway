@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, text
 
-from spillway import approvals, storage
+from spillway import approvals, plans, storage
 
 ACTIVE = ("submitting", "running", "reconciliation_required", "cancellation_requested")
 
@@ -40,6 +40,59 @@ def active_ids(db: Connection) -> list[UUID]:
     )
 
 
+def next_candidate(db: Connection, active: list[dict]) -> UUID | None:
+    # Keep a single-slot plan and every baseline exclusive within Spillway.
+    for row in active:
+        if db.scalar(
+            text("""
+            SELECT EXISTS(SELECT 1 FROM plan_members m JOIN plans p ON p.id=m.plan_id
+                WHERE m.run_id=:id AND (m.ordinal=0 OR p.slots=1))
+        """),
+            {"id": row["id"]},
+        ):
+            return None
+    candidates = db.execute(
+        text("""
+        SELECT r.id, m.plan_id, m.ordinal, p.slots
+        FROM runs r LEFT JOIN plan_members m ON m.run_id=r.id
+        LEFT JOIN plans p ON p.id=m.plan_id
+        WHERE r.execution='queued' ORDER BY r.created_at,m.ordinal,r.id
+    """)
+    ).mappings()
+    checked = set()
+    for candidate in candidates:
+        plan = candidate["plan_id"]
+        if plan:
+            if plan in checked:
+                continue
+            checked.add(plan)
+            gate = plans.admission(db, plan)
+            if gate == "wait":
+                continue
+            if gate != "ready":
+                db.execute(
+                    text("""
+                    UPDATE runs SET execution='cancelled', cancel_reason=:reason,
+                      correctness='unavailable', metrics='unavailable', finished_at=clock_timestamp()
+                    FROM plan_members m WHERE m.run_id=runs.id AND m.plan_id=:plan
+                    AND runs.execution='queued'
+                """),
+                    {"reason": gate, "plan": plan},
+                )
+                continue
+            if active and (candidate["ordinal"] == 0 or candidate["slots"] == 1):
+                continue
+        key = db.scalar(
+            text("""
+            SELECT id FROM runs WHERE id=:id AND execution='queued' FOR UPDATE SKIP LOCKED
+        """),
+            {"id": candidate["id"]},
+        )
+        if key:
+            return key
+    return None
+
+
 def claim(db: Connection, capacity: Capacity) -> dict | None:
     """Reserve one slot globally. The transaction must commit before dispatch."""
     db.execute(text("SELECT pg_advisory_xact_lock(47712841)"))
@@ -55,12 +108,7 @@ def claim(db: Connection, capacity: Capacity) -> dict | None:
     active = [storage.read_run(db, key) for key in active_ids(db)]
     if any(not row["approved_specification"] for row in active):
         return None
-    key = db.scalar(
-        text("""
-        SELECT id FROM runs WHERE execution='queued'
-        ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
-    """)
-    )
+    key = next_candidate(db, active)
     if key is None:
         return None
     run = storage.read_run(db, key)
@@ -123,3 +171,17 @@ def cancel(db: Connection, key: UUID, reason: str) -> dict:
     else:
         raise ValueError(f"Cannot cancel {state} run")
     return storage.read_run(db, key)
+
+
+def cancel_plan(db: Connection, key: UUID, reason: str) -> dict:
+    """Serialize cancellation with both admission and operator approval."""
+    db.execute(text("SELECT pg_advisory_xact_lock(47712841)"))
+    db.execute(text("SELECT id FROM plans WHERE id=:key FOR UPDATE"), {"key": key})
+    plan = plans.show(db, key)
+    for member in plan["runs"]:
+        state = db.scalar(
+            text("SELECT execution FROM runs WHERE id=:id FOR UPDATE"), {"id": member["id"]}
+        )
+        if state in (*ACTIVE, "proposed", "approved", "queued"):
+            cancel(db, member["id"], reason)
+    return plans.show(db, key)

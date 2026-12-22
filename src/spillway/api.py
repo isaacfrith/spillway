@@ -15,7 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection
 
-from spillway import approvals, comparison, diagnosis, logbook, scheduler, storage
+from spillway import approvals, comparison, diagnosis, logbook, plans, scheduler, storage
 from spillway.domain import Catalogue, Experiment, StrictModel, Variant
 
 app = FastAPI(title="Spillway")
@@ -87,6 +87,52 @@ def create(request: Experiment, db: Database) -> dict:
     return storage.baseline(
         db, request.name, snapshot_info(request.snapshot), source_revision(), Catalogue.load()
     )
+
+
+@app.post("/plans", status_code=201)
+def prepare_plan(request: plans.Plan, db: Database) -> dict:
+    try:
+        return plans.prepare(db, request, snapshot_info(request.snapshot), source_revision())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/plans/{plan_id}")
+def show_plan(plan_id: UUID, db: Database) -> dict:
+    try:
+        return plans.show(db, plan_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/plans/{plan_id}/review")
+def review_plan(
+    plan_id: UUID, db: Database, expires_epoch: Annotated[int, Query(gt=0, le=253402300799)]
+) -> dict:
+    try:
+        return plans.review(db, plan_id, expires_epoch)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/plans/{plan_id}/start", dependencies=[Depends(operator)])
+def start_plan(plan_id: UUID, decision: Decision, db: Database) -> dict:
+    try:
+        return plans.start(db, plan_id, decision.digest, decision.expires_epoch)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/plans/{plan_id}/cancel", dependencies=[Depends(operator)])
+def cancel_plan(plan_id: UUID, request: Cancellation, db: Database) -> dict:
+    try:
+        return scheduler.cancel_plan(db, plan_id, request.reason)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @app.get("/runs")

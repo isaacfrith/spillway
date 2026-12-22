@@ -10,6 +10,7 @@ from uuid import UUID
 
 import httpx
 import typer
+import yaml
 from rich import print
 from rich.table import Table
 
@@ -25,6 +26,75 @@ app.add_typer(experiment, name="experiment")
 app.add_typer(variant, name="variant")
 log = typer.Typer()
 app.add_typer(log, name="log")
+plan = typer.Typer()
+app.add_typer(plan, name="plan")
+
+
+@plan.command("prepare")
+def prepare_plan(path: Path) -> None:
+    """Create a baseline and up to five unapproved siblings from YAML."""
+    try:
+        body = yaml.safe_load(path.read_text())
+    except (OSError, yaml.YAMLError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if not isinstance(body, dict):
+        raise typer.BadParameter("Expected a YAML mapping")
+    request("/plans", body)
+
+
+@plan.command("show")
+def show_plan(plan_id: UUID) -> None:
+    """Inspect the plan, its members and recorded outcomes."""
+    request(f"/plans/{plan_id}")
+
+
+@plan.command("start")
+def start_plan(plan_id: UUID, minutes: Annotated[int, typer.Option(min=1, max=180)] = 60) -> None:
+    """Review, approve and queue a whole bounded plan in one decision."""
+    token = os.environ.get("SPILLWAY_OPERATOR_TOKEN")
+    if not token:
+        raise typer.BadParameter("Operator token required")
+    expires = int(time.time()) + minutes * 60
+    review = fetch(f"/plans/{plan_id}/review?expires_epoch={expires}")
+    envelope = review["envelope"]
+    first = envelope["runs"][0]["envelope"]
+    typer.echo(json.dumps({k: v for k, v in envelope.items() if k != "runs"}, indent=2))
+    typer.echo(json.dumps(first, indent=2))
+    common = (
+        "snapshot",
+        "environment",
+        "revision",
+        "catalogue_sha256",
+        "job",
+        "max_runtime_seconds",
+        "expires_epoch",
+        "experiment",
+    )
+    for member in envelope["runs"][1:]:
+        row = member["envelope"]
+        if any(row[name] != first[name] for name in common):
+            raise typer.BadParameter("Plan inputs or limits differ between runs")
+        typer.echo(json.dumps({k: v for k, v in row.items() if k not in common}, indent=2))
+    deadline = datetime.fromtimestamp(expires, UTC).isoformat()
+    typer.confirm(
+        f"Approve and queue exactly {envelope['max_runs']} runs until {deadline}?", abort=True
+    )
+    result = fetch(
+        f"/plans/{plan_id}/start",
+        {"digest": review["digest"], "expires_epoch": expires},
+        token=token,
+    )
+    typer.echo(json.dumps(result, indent=2))
+
+
+@plan.command("cancel")
+def cancel_plan(plan_id: UUID, reason: Annotated[str, typer.Option()]) -> None:
+    """Cancel pending members and request termination of active drivers."""
+    token = os.environ.get("SPILLWAY_OPERATOR_TOKEN")
+    if not token:
+        raise typer.BadParameter("Operator token required")
+    result = fetch(f"/plans/{plan_id}/cancel", {"reason": reason}, token=token)
+    typer.echo(json.dumps(result, indent=2))
 
 
 @log.command("rebuild")

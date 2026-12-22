@@ -86,8 +86,15 @@ def _verify(run: dict, *, create: bool) -> None:
         raise ValueError("Missing sessionizer in worktree")
 
 
-def approve(db: Connection, run_id: UUID, digest: str, expires: int) -> dict:
+def approve(
+    db: Connection, run_id: UUID, digest: str, expires: int, *, plan_id: UUID | None = None
+) -> dict:
     run = _lock(db, run_id, "proposed")
+    membership = db.scalar(
+        text("SELECT plan_id FROM plan_members WHERE run_id=:id"), {"id": run_id}
+    )
+    if membership != plan_id:
+        raise ValueError("Review this run as part of its plan")
     reviewed = review(db, run, expires)
     if digest != reviewed["digest"]:
         raise ValueError("Review digest does not match this run and deadline")

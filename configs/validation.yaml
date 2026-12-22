@@ -1,0 +1,25 @@
+name: FZ-001 two-slot validation
+snapshot: events-v1-standard-42-128
+slots: 2
+failure_limit: 2
+variants:
+  - changes:
+      spark.sql.shuffle.partitions: 64
+    hypothesis: Halving average partition size may reduce external sort spill.
+    prediction: {reduction_percent: 25}
+  - changes:
+      session.cap.position: before_window
+    hypothesis: Removing excess session rows before the final window may offset the extra shuffle.
+    prediction: {reduction_percent: 50}
+  - changes:
+      spark.sql.shuffle.partitions: 48
+    hypothesis: A modest increase in partitions may reduce sort pressure without many extra tasks.
+    prediction: {reduction_percent: 10}
+  - changes:
+      spark.sql.shuffle.partitions: 96
+    hypothesis: Smaller sort inputs may leave enough memory for the largest windows.
+    prediction: {reduction_percent: 35}
+  - changes:
+      spark.sql.shuffle.partitions: 128
+    hypothesis: Quartering average partition size may limit spill outside the largest sessions.
+    prediction: {reduction_percent: 40}

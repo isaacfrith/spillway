@@ -45,7 +45,7 @@ dataset sizes and the Kubeflow connection check.
 1. Freeze a snapshot and run a baseline. Record skew and disk spill.
 2. Propose `session.cap.position: after_window → before_window`. Keep the same cap
    and ordering. A request to change the cap size too becomes a sibling proposal.
-3. Have a human approve the exact run specification. Batch approvals are planned.
+3. Have a human approve the exact run specification or a [bounded plan](docs/local-development.md#bounded-plans).
 4. Check the output against the [contract](docs/failure-zoo.md), compare stage
    metrics and adaptive plans, then score the prediction in the [lab log](EXPERIMENTS.md).
 

@@ -131,6 +131,34 @@ If driver identity or termination is uncertain, the run holds its slot in
 before considering a repeat. A missing driver can require manual investigation.
 Successful execution still requires independent output validation and metrics.
 
+## Bounded plans
+
+`uv run spillway plan prepare configs/validation.yaml` creates six unapproved
+proposals in PostgreSQL. Save the returned plan ID as `PLAN`. Inspect it with
+`uv run spillway plan show "$PLAN"`. The example fixes the standard snapshot,
+one baseline and five siblings. Each sibling changes one setting from the
+baseline: 64 partitions, early cap, 48 partitions, 96 partitions or 128 partitions.
+The spill predictions are hypotheses for review.
+
+In the operator terminal, `uv run spillway plan start "$PLAN" --minutes 60`
+shows the specifications and prompts before queuing the full set. A running
+worker can dispatch immediately. The shared deadline includes review time and
+is limited to three hours. Each driver gets at most 30 minutes within that
+window. Individual members cannot be approved separately.
+
+The baseline runs alone. Its output must pass validation and its metrics must
+be complete before siblings can start. The worker waits for pending correctness
+checks on finished siblings. Two consecutive failures in this example close
+admission; already running drivers retain their deadlines. To stop the entire
+round, use `uv run spillway plan cancel "$PLAN" --reason "Operator stop"`.
+Keep the worker running to confirm termination.
+
+`plan show` reports measurements and peak concurrent reservations, counted
+from dispatch until confirmed finish. Spark tasks may overlap for less time.
+Check application IDs and History Server timestamps before reporting actual
+concurrency. Overlapping runs yield qualified comparisons; repeat promising
+changes in isolation before making a performance claim.
+
 ## Inspect completed runs
 
 From the repository root the worker reads completed application history via
