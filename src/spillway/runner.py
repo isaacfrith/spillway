@@ -152,7 +152,11 @@ def command(run: dict) -> list[str]:
         *configs,
         "/job.py",
         "--input",
-        f"/data/snapshots/{snapshot}/event_date=*/event_hour=*/*.parquet",
+        (
+            f"/data/snapshots/{snapshot}/input.parquet"
+            if snapshot.startswith("upload-")
+            else f"/data/snapshots/{snapshot}/event_date=*/event_hour=*/*.parquet"
+        ),
         "--output",
         spec["output"],
         *arguments,

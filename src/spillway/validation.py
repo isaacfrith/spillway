@@ -127,6 +127,12 @@ def validate(
         db.read_parquet(
             [str(p) for p in parts], union_by_name=True, hive_partitioning=False
         ).create_view("actual")
+        if "dataset" in manifest:
+            if benchmark != "transform" or db.execute("SELECT count(*) FROM events").fetchone() != (
+                manifest["rows"],
+            ):
+                raise ValueError("Wrong workload or row count for imported dataset")
+            return validate_transform(db, Transform.model_validate(transform))
         counts = db.execute("""
             SELECT count(*), count(distinct event_id), count(distinct session_id),
                    count(event_timestamp), count(event_attributes) FROM events

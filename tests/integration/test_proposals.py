@@ -333,6 +333,33 @@ def queued(client: TestClient, run: dict) -> UUID:
     return UUID(run["id"])
 
 
+def test_dataset_experiment(lab: tuple[TestClient, dict], db: Connection) -> None:
+    client, _ = lab
+    response = client.post(
+        "/datasets?name=sales&kind=csv",
+        content=b"region,id\nnorth,01\nnorth,02\nsouth,03\n",
+        headers={"content-type": "application/octet-stream"},
+    )
+    assert response.status_code == 201, response.text
+    key = response.json()["name"]
+    assert key not in client.get("/board/options").json()["snapshots"]
+    body = {"name": "Sales", "snapshot": key}
+    assert client.post("/experiments", json=body).status_code == 422
+    source = 'def transform(events):\n    return events.groupBy("region").count()'
+    preview = client.post(f"/jobs/validate?snapshot={key}", json={"source": source}).json()
+    assert preview["preview"]["rows"] == [["north", 2], ["south", 1]]
+    job = client.post("/jobs", json={"name": "Counts", "source": source}).json()
+    url = f"/jobs/{job['id']}/experiments"
+    assert client.post(url, json={**body, "snapshot": "events-v1-tiny-42-128"}).status_code == 409
+    created = client.post(url, json=body)
+    assert created.status_code == 201, created.text
+    baseline = created.json()
+    assert client.get(f"/datasets/{key}").json()["usage"][0]["id"] == baseline["id"]
+    queued(client, baseline)
+    run = scheduler.claim(db, scheduler.Capacity())
+    assert run and f"/data/snapshots/{key}/input.parquet" in driver_command(run)
+
+
 def test_imported_experiment(lab: tuple[TestClient, dict], db: Connection) -> None:
     client, fixture = lab
     source = 'def transform(events):\n    return events.groupBy("country").count()\n'

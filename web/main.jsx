@@ -37,6 +37,7 @@ import {
 import "./style.css";
 import { Jobs, Contract } from "./Jobs";
 import "./experiments.css";
+import { Datasets } from "./Datasets";
 
 const history = archive(data);
 async function api(path, body) {
@@ -45,8 +46,13 @@ async function api(path, body) {
     body
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          headers: {
+            "Content-Type":
+              body instanceof File
+                ? "application/octet-stream"
+                : "application/json",
+          },
+          body: body instanceof File ? body : JSON.stringify(body),
         }
       : {},
   );
@@ -293,8 +299,11 @@ function Review({ run, close, done }) {
       ) : (
         <>
           <p>
-            {run.name} · {first.snapshot.manifest.events.toLocaleString()}{" "}
-            events · {first.snapshot.name}
+            {run.name} ·{" "}
+            {(
+              first.snapshot.manifest.rows ?? first.snapshot.manifest.events
+            ).toLocaleString()}{" "}
+            rows · {first.snapshot.name}
           </p>
           {first.imported && (
             <>
@@ -744,22 +753,31 @@ function Proposal({ parent, job: initial, close, done }) {
             <label>
               Input snapshot shared by all runs
               <select
+                key={job?.id || "builtin"}
                 name="snapshot"
                 required
                 defaultValue={
                   job
-                    ? value.snapshots.find((s) =>
+                    ? (job.snapshot ??
+                      value.snapshots.find((s) =>
                         s.startsWith("events-v1-tiny-"),
-                      )
+                      ))
                     : undefined
                 }
               >
+                {job &&
+                  value.imports?.map((d) => (
+                    <option key={d.name} value={d.name}>
+                      {d.dataset} · {d.rows.toLocaleString()} rows ·{" "}
+                      {d.name.slice(-8)}
+                    </option>
+                  ))}
                 {value.snapshots.map((s) => (
                   <option key={s}>{s}</option>
                 ))}
               </select>
             </label>
-            {!value.snapshots.length && (
+            {!value.snapshots.length && !(job && value.imports?.length) && (
               <p>Generate a snapshot with make data-tiny.</p>
             )}
           </>
@@ -975,7 +993,7 @@ function App() {
     [route, setRoute] = useState(location.hash),
     [query, search] = useState(""),
     [modal, open] = useState(false);
-  const [page, id] = route.slice(1).split("/");
+  const [page, id, column] = route.slice(1).split("/");
   const show = (name) => {
     location.hash = name;
   };
@@ -1012,6 +1030,7 @@ function App() {
           {[
             ["Experiments", LayoutDashboard],
             ["Jobs", FileCode2],
+            ["Datasets", Database],
             ["Notebook", BookOpen],
           ].map(([name, Icon]) => (
             <button
@@ -1030,8 +1049,16 @@ function App() {
         </nav>
       </header>
       <main>
-        {page === "Jobs" ? (
-          <Jobs api={api} propose={(job) => open({ job })} />
+        {page === "Datasets" ? (
+          <Datasets {...{ api, id, show, select }} />
+        ) : page === "Jobs" ? (
+          <Jobs
+            key={route}
+            api={api}
+            snapshot={id}
+            column={column}
+            propose={(job) => open({ job })}
+          />
         ) : page === "Notebook" ? (
           <Log />
         ) : !id ? (

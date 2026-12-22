@@ -37,7 +37,7 @@ export function Contract({ job }) {
         <div>
           <dt>Input</dt>
           <dd>
-            {plan.event_type ? `Only ${plan.event_type} events` : "All events"}
+            {plan.event_type ? `Only ${plan.event_type} events` : "All rows"}
           </dd>
         </div>
         <div>
@@ -46,9 +46,7 @@ export function Contract({ job }) {
         </div>
         <div>
           <dt>Result</dt>
-          <dd>
-            {plan.total ? `Sum of ${plan.total}` : "Event count"} per group
-          </dd>
+          <dd>{plan.total ? `Sum of ${plan.total}` : "Row count"} per group</dd>
         </div>
       </dl>
       <p>DuckDB checks every group and value against the original snapshot.</p>
@@ -68,7 +66,7 @@ export function Contract({ job }) {
                 {job.preview.rows.map((row, i) => (
                   <tr key={i}>
                     {row.map((v, j) => (
-                      <td key={j}>{v}</td>
+                      <td key={j}>{v == null ? <em>null</em> : String(v)}</td>
                     ))}
                   </tr>
                 ))}
@@ -85,11 +83,19 @@ export function Contract({ job }) {
   );
 }
 
-export function Jobs({ api, propose }) {
+export function Jobs({ api, propose, snapshot, column }) {
+  const suggested =
+    snapshot && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(column || "");
   const [jobs, setJobs] = useState([]),
     [selected, setSelected] = useState(null);
-  const [name, setName] = useState("Plays by device"),
-    [source, setSource] = useState(example);
+  const [name, setName] = useState(
+      suggested ? `Count by ${column}` : "Plays by device",
+    ),
+    [source, setSource] = useState(
+      suggested
+        ? `def transform(events):\n    return events.groupBy("${column}").count()\n`
+        : example,
+    );
   const [preview, setPreview] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -162,8 +168,9 @@ export function Jobs({ api, propose }) {
         <div>
           <h1>Spark jobs</h1>
           <p>
-            Register a PySpark transformation and test it against a frozen
-            snapshot.
+            {snapshot
+              ? `Selected input: ${snapshot}`
+              : "Register a PySpark transformation and test it against a frozen snapshot."}
           </p>
         </div>
         <input ref={file} hidden type="file" accept=".py" onChange={upload} />
@@ -273,9 +280,9 @@ export function Jobs({ api, propose }) {
                   heartbeat or stop.
                 </p>
                 <p>
-                  Group by one to three of country, device_type, event_type,
-                  session_id, profile_id and content_id. Finish with{" "}
-                  <code>.count()</code>, <code>.sum("event_id")</code> or{" "}
+                  Group by one to three columns from the selected dataset.
+                  Finish with <code>.count()</code>,{" "}
+                  <code>.sum("event_id")</code> or{" "}
                   <code>.sum("playback_position_ms")</code>.
                 </p>
                 <p>
@@ -299,7 +306,14 @@ export function Jobs({ api, propose }) {
                 disabled={busy || !source.trim()}
                 onClick={() =>
                   perform(async () =>
-                    setPreview(await api("/jobs/validate", { source })),
+                    setPreview(
+                      await api(
+                        snapshot
+                          ? `/jobs/validate?snapshot=${encodeURIComponent(snapshot)}`
+                          : "/jobs/validate",
+                        { source },
+                      ),
+                    ),
                   )
                 }
               >
@@ -319,7 +333,7 @@ export function Jobs({ api, propose }) {
               <button
                 className="primary"
                 disabled={busy}
-                onClick={() => propose(selected)}
+                onClick={() => propose({ ...selected, snapshot })}
               >
                 New experiment
                 <ArrowRight size={16} />

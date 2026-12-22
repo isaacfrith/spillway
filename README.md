@@ -23,7 +23,9 @@ and a small-file export. Each has its own knob catalogue, prediction metric and
 independent DuckDB output check.
 
 You can also [import a PySpark transformation](docs/local-development.md#import-a-pyspark-job).
-The Jobs page previews grouped event counts or sums on the tiny snapshot,
+Start in [Datasets](docs/local-development.md#import-a-dataset) to import CSV or
+Parquet, inspect a sample and choose a column to group by.
+The Jobs page previews grouped counts or supported sums on the selected snapshot,
 registers immutable versions and lets you experiment with shuffle partition counts.
 General Python programs can be saved for review only.
 

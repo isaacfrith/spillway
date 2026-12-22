@@ -14,4 +14,5 @@
 | M7 | Expand the Failure Zoo and publish controlled measurements |
 | M8 | Ship board, comparison and run detail views |
 | M8.5 | Register versioned local PySpark transformations and validate grouped event results |
+| M8.6 | Import CSV and Parquet, profile snapshots and create grouped jobs on a frozen version |
 | M9 | Test remote labs and Spark Operator on Kubernetes |

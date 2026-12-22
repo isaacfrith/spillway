@@ -11,7 +11,7 @@ from spillway.validation import OutputMismatch, validate
 @pytest.mark.parametrize(
     "expr",
     [
-        "events.groupBy('unknown').count()",
+        "events.groupBy('invalid.column').count()",
         "events.groupBy('country','country').count()",
         "events.groupBy('country').count(1)",
         "events.groupBy('country').sum('country')",

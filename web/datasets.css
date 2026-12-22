@@ -1,0 +1,78 @@
+.datasets article,
+.datasets aside {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.datasets aside h3:first-child {
+  margin-top: 4px;
+}
+.datasets aside svg {
+  color: var(--blue);
+  flex-shrink: 0;
+}
+.datasets .scroll {
+  max-height: 360px;
+  margin-bottom: 18px;
+}
+.datasets table {
+  margin: 0;
+  white-space: nowrap;
+}
+.datasets th {
+  position: sticky;
+  top: 0;
+}
+.datasets td {
+  max-width: 300px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.datasets meter {
+  display: block;
+  accent-color: var(--blue);
+}
+.datasets .usage {
+  margin: 12px 0;
+}
+.builder {
+  background: #eff5fb;
+  padding: 17px;
+  border-radius: 8px;
+  margin: 20px 0 10px;
+}
+.builder p {
+  font-size: 14px;
+}
+@media (max-width: 780px) {
+  nav {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 0;
+    justify-content: space-between;
+  }
+  nav strong {
+    width: 80%;
+    height: 36px;
+  }
+  nav span {
+    order: -1;
+    font-size: 12px;
+    gap: 5px;
+  }
+  nav strong {
+    order: -2;
+  }
+  nav button {
+    height: 38px;
+    font-size: 13px;
+  }
+  .datasets .tabs {
+    gap: 10px;
+  }
+  .datasets .tabs button {
+    font-size: 13px;
+  }
+  .datasets aside {
+    max-height: 190px;
+  }
+}

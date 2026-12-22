@@ -105,6 +105,32 @@ Chrome installed, run `node smoke.js` from `web/` for desktop and mobile checks.
 The browser test uses intercepted responses for the comparison fixture and
 writes screenshots under `.spillway/`.
 
+## Import a dataset
+
+Open **Datasets → Import dataset** and choose a trusted local file. Use a
+lowercase name beginning with a letter, up to 48 letters, digits and hyphens.
+The lab accepts up to 32 MiB, 2 million rows and 64 columns. Use simple ASCII
+column names beginning with a letter or underscore, with digits allowed after
+the first character. Use at most 64 characters per name.
+
+- CSV: UTF-8 with a header and comma delimiter. Fields stay text to preserve
+  identifiers. Empty fields are null.
+- Parquet: flat text, signed integers, floating point, decimal, boolean or date
+  columns. Floating point columns and `count` are excluded from grouping.
+
+The lab stores normalized Parquet in `data/snapshots/`. Import changed content
+under the same name to add a version. Reimporting identical bytes under that
+name selects the same snapshot. Earlier experiments keep their original files.
+Only use data suitable for this local lab: API clients can preview rows and
+Spark containers can read snapshots. Source uploads are staged temporarily.
+
+**Preview** shows ten rows at most. **Column profile** uses the first 10,000
+rows, so a large group can reflect file ordering. **Usage** links to experiments
+on that exact snapshot. Select a column and **Create job** to edit a grouped
+count. **Validate job** computes a preview using the selected input. Register
+the job and select **New experiment** to review the snapshot before creating
+the baseline. Built-in benchmarks require generated event snapshots.
+
 ## Import a PySpark job
 
 Run `make db` to apply migration 0007. Generate the tiny snapshot with
@@ -137,12 +163,11 @@ Use exactly one function with one return statement, without imports, decorators,
 type declarations, session setup or file operations. The optional `filter`
 or `where` accepts `events.event_type == "play"` or another event type
 (`pause`, `seek`, `heartbeat`, `stop`). Group by one to three distinct column
-names from `country`, `device_type`, `event_type`, `profile_id`, `session_id`
-and `content_id`. Finish with `count()`, `sum("event_id")` or
+names available in the snapshot. Finish with `count()`, `sum("event_id")` or
 `sum("playback_position_ms")`. Spark runs the approved operations through a
-fixed adapter using the lab's event schema. Output schema, values and duplicate
+fixed adapter. Sums require signed integer inputs. Output schema, values and duplicate
 rows are checked separately. Unsupported scripts can be saved for review only.
-External datasets, custom dependencies and automated tuning recommendations
+Remote datasets, custom dependencies and automated tuning recommendations
 for imported jobs remain future work.
 
 ## Approve and queue one run

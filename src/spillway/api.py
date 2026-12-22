@@ -1,6 +1,7 @@
 """Local experiment control plane. Only the operator can approve a run."""
 
 import asyncio
+import csv
 import hashlib
 import json
 import os
@@ -21,10 +22,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, text
+from starlette.concurrency import run_in_threadpool
 
 from spillway import (
     approvals,
     comparison,
+    datasets,
     desktop,
     diagnosis,
     jobs,
@@ -35,7 +38,7 @@ from spillway import (
     validation,
     worker,
 )
-from spillway.domain import WORKLOADS, Experiment, ExperimentInput, StrictModel, Variant
+from spillway.domain import WORKLOADS, Experiment, StrictModel, Variant
 
 
 @asynccontextmanager
@@ -161,7 +164,12 @@ def events() -> StreamingResponse:
 @app.get("/board/options")
 def options() -> dict:
     return {
-        "snapshots": sorted(p.parent.name for p in Path("data/snapshots").glob("*/manifest.json")),
+        "snapshots": sorted(
+            p.parent.name for p in Path("data/snapshots").glob("events-v1-*/manifest.json")
+        ),
+        "imports": [
+            d for d in datasets.listing() if d["name"].startswith("upload-") and not d.get("issue")
+        ],
         "workloads": {
             key: {
                 "metric": w.metric,
@@ -170,6 +178,59 @@ def options() -> dict:
             for key, w in WORKLOADS.items()
         },
     }
+
+
+@app.get("/datasets")
+def list_datasets() -> list[dict]:
+    return datasets.listing()
+
+
+@app.post("/datasets", status_code=201)
+async def import_dataset(
+    request: Request,
+    name: Annotated[str, Query(pattern=rf"^{datasets.NAME}$")],
+    kind: Annotated[str, Query(pattern="^(csv|parquet)$")],
+    db: Database,
+) -> dict:
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "Expected a binary file")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > datasets.LIMIT:
+            raise HTTPException(413, "Choose a file up to 32 MiB")
+        body.extend(chunk)
+    await run_in_threadpool(
+        db.execute, text("SELECT pg_advisory_xact_lock(47712844, hashtext(:name))"), {"name": name}
+    )
+    try:
+        return await run_in_threadpool(datasets.save, name, kind, bytes(body))
+    except (csv.Error, duckdb.Error, UnicodeError) as exc:
+        raise HTTPException(
+            422, "Check the file format, CSV headers, row widths and size."
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/datasets/{key}")
+def inspect_dataset(key: str, db: Database) -> dict:
+    try:
+        result = datasets.inspect(key)
+    except (ValueError, KeyError, OSError, duckdb.Error) as exc:
+        raise HTTPException(422, "Cannot verify or profile this snapshot.") from exc
+    result["usage"] = [
+        dict(r)
+        for r in db.execute(
+            text("""
+        SELECT DISTINCT ON (e.id) e.name,e.benchmark,j.name AS job_name,j.version AS job_version,r.id
+        FROM experiments e JOIN runs r ON r.experiment_id=e.id
+        LEFT JOIN job_versions j ON j.id=e.job_id WHERE e.snapshot->>'name'=:key
+        ORDER BY e.id,r.created_at DESC,r.id DESC
+    """),
+            {"key": key},
+        ).mappings()
+    ]
+    return result
 
 
 @app.get("/board/log")
@@ -227,25 +288,25 @@ def job_list(db: Database) -> list[dict]:
 
 
 @app.post("/jobs/validate")
-def inspect_job(request: jobs.Source) -> dict:
+def inspect_job(request: jobs.Source, snapshot: str | None = None) -> dict:
     result = jobs.inspect(request.source)
     sample = Path("data/snapshots/events-v1-tiny-42-128")
-    if not result["transform"] or not (sample / "manifest.json").is_file():
+    if not result["transform"] or (not snapshot and not (sample / "manifest.json").is_file()):
         return result
     try:
-        manifest = json.loads((sample / "manifest.json").read_text())
-        paths = validation.verified_files(sample, manifest)
-        with duckdb.connect(config={"threads": 1, "memory_limit": "256MB"}) as db:
-            db.read_parquet(paths).create_view("events")
-            validation.reference_groups(db, jobs.Transform.model_validate(result["transform"]))
+        with datasets.connect() as db:
+            datasets.open_input(db, datasets.manifest(snapshot or sample.name))
+            plan = jobs.Transform.model_validate(result["transform"])
+            datasets.compatible(db, plan)
+            validation.reference_groups(db, plan)
             rows = db.execute("FROM expected ORDER BY ALL LIMIT 5")
             result["preview"] = {
                 "columns": [col[0] for col in rows.description],
                 "rows": rows.fetchall(),
-                "snapshot": sample.name,
+                "snapshot": snapshot or sample.name,
             }
     except (ValueError, KeyError, OSError, duckdb.Error):
-        result["preview_issue"] = "Check the tiny snapshot and its file checksums."
+        result["preview_issue"] = "Preview unavailable. Check the snapshot, column names and types."
     return result
 
 
@@ -263,9 +324,19 @@ def read_job(key: UUID, db: Database) -> dict:
 
 
 @app.post("/jobs/{key}/experiments", status_code=201)
-def job_experiment(key: UUID, request: ExperimentInput, db: Database) -> dict:
+def job_experiment(key: UUID, request: datasets.JobExperiment, db: Database) -> dict:
     try:
-        jobs.frozen(db, key)
+        job = jobs.frozen(db, key)
+        snapshot = (
+            datasets.manifest(request.snapshot)
+            if request.snapshot.startswith("upload-")
+            else snapshot_info(request.snapshot)
+        )
+        with datasets.connect() as reader:
+            datasets.open_input(reader, snapshot)
+            datasets.compatible(reader, jobs.Transform.model_validate(job["transform"]))
+    except (OSError, KeyError, duckdb.Error) as exc:
+        raise HTTPException(422, "Cannot verify snapshot") from exc
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
@@ -273,7 +344,7 @@ def job_experiment(key: UUID, request: ExperimentInput, db: Database) -> dict:
     return storage.baseline(
         db,
         request.name,
-        snapshot_info(request.snapshot),
+        snapshot,
         source_revision(),
         WORKLOADS["transform"].catalogue(),
         "transform",

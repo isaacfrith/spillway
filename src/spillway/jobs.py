@@ -3,7 +3,7 @@
 import ast
 import hashlib
 import json
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator
@@ -11,9 +11,7 @@ from sqlalchemy import Connection, text
 
 from spillway.domain import StrictModel
 
-type Dimension = Literal[
-    "country", "device_type", "event_type", "profile_id", "session_id", "content_id"
-]
+type Dimension = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
 type EventType = Literal["play", "pause", "seek", "heartbeat", "stop"]
 
 
@@ -34,6 +32,7 @@ class Registration(Source):
 
 
 class Transform(StrictModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
     keys: list[Dimension] = Field(min_length=1, max_length=3)
     event_type: EventType | None
     total: Literal["playback_position_ms", "event_id"] | None

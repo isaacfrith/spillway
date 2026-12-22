@@ -31,6 +31,23 @@ try {
     await click("New experiment");
     await page.getByLabel("Spark job").selectOption("join");
     await click("Close");
+    await click("Datasets");
+    await click(/events-v1-tiny-42-128/);
+    await click("Column profile");
+    await page.getByText("Largest group").waitFor();
+    assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+    await page.screenshot({
+      path: `../.spillway/datasets-${width}.png`,
+      fullPage: true,
+    });
+    await page.getByLabel("Group by column").selectOption("country");
+    await click("Create job");
+    assert.match(
+      await page.getByLabel("PySpark source").inputValue(),
+      /groupBy\("country"\)/,
+    );
+    await click("Validate job");
+    await page.getByText(/DuckDB preview on/).waitFor();
     await click("Jobs");
     await click("Validate job");
     await page.getByText("Supported transformation").waitFor();
