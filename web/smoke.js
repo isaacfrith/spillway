@@ -29,6 +29,22 @@ try {
     await click("New experiment");
     await page.getByLabel("Benchmark").selectOption("join");
     await click("Close");
+    await click("Jobs");
+    await click("Validate job");
+    await page.getByText("Supported transformation").waitFor();
+    assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+    await page.screenshot({
+      path: `../.spillway/jobs-${width}.png`,
+      fullPage: true,
+    });
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "sample.py",
+      mimeType: "text/x-python",
+      buffer: Buffer.from("print('review only')"),
+    });
+    await click("Validate job");
+    await page.getByRole("button", { name: "Save for review" }).waitFor();
+    assert.equal(await page.getByLabel("Job name").inputValue(), "sample");
     await click("Notebook");
     await page.getByRole("heading", { name: "Experiment log" }).waitFor();
     await click("Board");

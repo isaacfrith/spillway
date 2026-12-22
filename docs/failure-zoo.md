@@ -53,5 +53,5 @@ or `--benchmark files` and `variant new --metric duration_ms --reduction 10`
 or `--metric output_files --reduction 90`, respectively, alongside the usual
 arguments. `validate` accepts the same benchmark selection as `experiment create`.
 The default benchmark remains `sessionize`. Agent tuning rules currently cover
-only FZ-001. FZ-002 and FZ-003 have been checked with DuckDB fixtures and
-simulated drivers; their Spark plans and performance remain unverified.
+only FZ-001. FZ-002 has completed a live single-slot pair. FZ-003 has been
+checked with DuckDB fixtures and simulated drivers; live validation is pending.

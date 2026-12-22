@@ -67,7 +67,8 @@ class Catalogue:
         return changed[0], child
 
 
-type Benchmark = Literal["sessionize", "join", "files"]
+type Builtin = Literal["sessionize", "join", "files"]
+type Benchmark = Literal[Builtin, "transform"]
 type Metric = Literal["disk_spill_bytes", "duration_ms", "output_files"]
 
 
@@ -87,13 +88,17 @@ WORKLOADS = {
     ),
     "join": Workload("benchmarks/join/job.py", "catalog/join.yaml", "duration_ms"),
     "files": Workload("benchmarks/files/job.py", "catalog/files.yaml", "output_files"),
+    "transform": Workload("benchmarks/transform/job.py", "catalog/transform.yaml", "duration_ms"),
 }
 
 
-class Experiment(StrictModel):
-    benchmark: Benchmark = "sessionize"
+class ExperimentInput(StrictModel):
     name: str = Field(min_length=1, max_length=100)
     snapshot: str = Field(pattern=r"^events-v1-(tiny|small|standard)-[0-9]+-[0-9]+$")
+
+
+class Experiment(ExperimentInput):
+    benchmark: Builtin = "sessionize"
 
 
 class Prediction(StrictModel):

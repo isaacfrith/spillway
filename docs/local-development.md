@@ -102,6 +102,46 @@ Chrome installed, run `node smoke.js` from `web/` for desktop and mobile checks.
 The browser test uses intercepted responses for the comparison fixture and
 writes screenshots under `.spillway/`.
 
+## Import a PySpark job
+
+Run `make db` to apply migration 0007. Generate the tiny snapshot with
+`make data-tiny` if it does not exist. Start the dashboard as above.
+
+1. Open **Jobs**. Edit the example, paste a function or import a UTF-8 `.py`
+   file (64 KiB maximum). Remove secrets and private information first. The
+   local API exposes saved source to other clients with access to this lab.
+2. Choose **Validate job**. This parses the source without importing it. If
+   `events-v1-tiny-42-128` is installed, DuckDB shows up to five expected
+   groups. Validation alone does not store a version or submit work.
+3. Choose **Register version**. Identical text under the same name reuses
+   the existing version. **Edit as new version** preserves the earlier source.
+4. Select **New experiment**, choose a snapshot, then **Create proposal**.
+   For a paired experiment, create a variant before running the baseline.
+   Change `spark.sql.shuffle.partitions` from 32 to another value in 2–2000,
+   record a hypothesis and predict a percentage reduction in application
+   duration. Review the variant to approve both runs in desktop mode.
+
+```python
+def transform(events):
+    return (
+        events.filter(events.event_type == "play")
+        .groupBy("country", "device_type")
+        .sum("playback_position_ms")
+    )
+```
+
+Use exactly one function with one return statement, without imports, decorators,
+type declarations, session setup or file operations. The optional `filter`
+or `where` accepts `events.event_type == "play"` or another event type
+(`pause`, `seek`, `heartbeat`, `stop`). Group by one to three distinct column
+names from `country`, `device_type`, `event_type`, `profile_id`, `session_id`
+and `content_id`. Finish with `count()`, `sum("event_id")` or
+`sum("playback_position_ms")`. Spark runs the approved operations through a
+fixed adapter using the lab's event schema. Output schema, values and duplicate
+rows are checked separately. Unsupported scripts can be saved for review only.
+External datasets, custom dependencies and automated tuning recommendations
+for imported jobs remain future work.
+
 ## Approve and queue one run
 
 If port 8765 is occupied, set `export SPILLWAY_API_PORT=8767` in the terminal

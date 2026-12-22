@@ -33,7 +33,11 @@ def check_output(run: dict) -> tuple[str, int | None]:
     )
     try:
         validate(
-            snapshot, output, spec["environment"].get("cap", 10_000), benchmark=run["benchmark"]
+            snapshot,
+            output,
+            spec["environment"].get("cap", 10_000),
+            benchmark=run["benchmark"],
+            transform=spec.get("imported", {}).get("transform"),
         )
     except OutputMismatch:
         return "failed", None

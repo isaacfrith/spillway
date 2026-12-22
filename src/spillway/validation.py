@@ -7,6 +7,7 @@ from pathlib import Path
 import duckdb
 
 from spillway.domain import Benchmark
+from spillway.jobs import Transform
 
 
 class OutputMismatch(ValueError):
@@ -75,8 +76,43 @@ def validate_export(db: duckdb.DuckDBPyConnection, benchmark: Benchmark) -> int:
     return counts[0]
 
 
+def reference_groups(db: duckdb.DuckDBPyConnection, plan: Transform) -> None:
+    # Column names come exclusively from the closed Transform model.
+    keys = ", ".join(f'"{key}"' for key in plan.keys)
+    aggregate = f"sum({plan.total})" if plan.total else "count(*)"
+    name = f"sum({plan.total})" if plan.total else "count"
+    where = "WHERE event_type = ?" if plan.event_type else ""
+    db.execute(
+        f"""
+        CREATE TEMP TABLE expected AS SELECT {keys}, CAST({aggregate} AS BIGINT) AS "{name}"
+        FROM events {where} GROUP BY {keys}
+    """,
+        [plan.event_type] if plan.event_type else [],
+    )
+
+
+def validate_transform(db: duckdb.DuckDBPyConnection, plan: Transform) -> int:
+    reference_groups(db, plan)
+    expected, actual = db.table("expected"), db.table("actual")
+    if expected.columns != actual.columns or expected.types != actual.types:
+        raise OutputMismatch("Imported job result schema differs from the approved contract")
+    counts = db.execute("""
+        SELECT (SELECT count(*) FROM expected),
+               EXISTS (FROM expected EXCEPT ALL FROM actual),
+               EXISTS (FROM actual EXCEPT ALL FROM expected)
+    """).fetchone()
+    if not counts or counts[1] or counts[2]:
+        raise OutputMismatch("Incorrect grouped output")
+    return counts[0]
+
+
 def validate(
-    snapshot: Path, output: Path, cap: int = 10_000, *, benchmark: Benchmark = "sessionize"
+    snapshot: Path,
+    output: Path,
+    cap: int = 10_000,
+    *,
+    benchmark: Benchmark = "sessionize",
+    transform: dict | None = None,
 ) -> int:
     """Return the verified row count, raising on incomplete or inconsistent data."""
     if cap < 1 or not (output / "_SUCCESS").is_file():
@@ -98,6 +134,8 @@ def validate(
         n = manifest["events"]
         if counts != (n, n, manifest["sessions"], n, n):
             raise ValueError("Input counts, uniqueness or nullability violated")
+        if benchmark == "transform":
+            return validate_transform(db, Transform.model_validate(transform))
         if benchmark != "sessionize":
             return validate_export(db, benchmark)
         # Recompute from the original input. EXCEPT ALL also catches duplicate output rows.

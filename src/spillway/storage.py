@@ -39,10 +39,12 @@ def read_run(db: Connection, run_id: UUID) -> dict[str, Any]:
             text("""
             SELECT r.*, s.parent_id, s.settings, s.hypothesis, s.prediction, s.changed_key,
                    e.name, e.benchmark, e.snapshot, e.source_revision, e.catalogue_digest,
+                   e.job_id, j.name AS job_name, j.version AS job_version, j.sha256 AS job_sha256,
                    a.approved_at, a.expires_at, a.approved_by, a.digest AS approval_digest,
                    a.envelope AS approved_specification
             FROM runs r JOIN specifications s ON s.id=r.specification_id
             JOIN experiments e ON e.id=r.experiment_id
+            LEFT JOIN job_versions j ON j.id=e.job_id
             LEFT JOIN approvals a ON a.run_id=r.id WHERE r.id=:id
         """),
             {"id": run_id},
@@ -99,12 +101,13 @@ def baseline(
     revision: str,
     catalogue: Catalogue,
     benchmark: Benchmark = "sessionize",
+    job_id: UUID | None = None,
 ) -> dict[str, Any]:
     experiment = uuid4()
     db.execute(
         text("""
-            INSERT INTO experiments (id,name,snapshot,source_revision,catalogue_digest,benchmark)
-            VALUES (:id,:name,:snapshot,:revision,:digest,:benchmark)
+            INSERT INTO experiments (id,name,snapshot,source_revision,catalogue_digest,benchmark,job_id)
+            VALUES (:id,:name,:snapshot,:revision,:digest,:benchmark,:job_id)
         """),
         {
             "id": experiment,
@@ -112,6 +115,7 @@ def baseline(
             "snapshot": json.dumps(snapshot),
             "revision": revision,
             "benchmark": benchmark,
+            "job_id": job_id,
             "digest": catalogue.digest,
         },
     )

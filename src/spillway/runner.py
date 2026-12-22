@@ -94,6 +94,9 @@ def command(run: dict) -> list[str]:
         case "files":
             partitions = env["shuffle_partitions"]
             arguments = ["--partitions", str(settings["output.partitions"])]
+        case "transform":
+            partitions = settings["spark.sql.shuffle.partitions"]
+            arguments = ["--transform", json.dumps(spec["imported"]["transform"], sort_keys=True)]
         case _:
             raise ValueError("Unknown benchmark")
     return [

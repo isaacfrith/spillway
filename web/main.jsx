@@ -8,6 +8,7 @@ import {
   CircleDashed,
   CircleX,
   Database,
+  FileCode2,
   GitBranch,
   LayoutDashboard,
   Plus,
@@ -25,6 +26,7 @@ import "@fontsource-variable/public-sans/index.css";
 import data from "./calibration.json";
 import { archive, format, short, label, eligibility } from "./model";
 import "./style.css";
+import { Jobs, Contract } from "./Jobs";
 
 const history = archive(data);
 async function api(path, body) {
@@ -284,6 +286,14 @@ function Review({ run, close, done }) {
             {run.name} · {first.snapshot.manifest.events.toLocaleString()}{" "}
             events · {first.snapshot.name}
           </p>
+          {first.imported && (
+            <>
+              <strong>
+                {first.imported.name} · v{first.imported.version}
+              </strong>
+              <Contract job={first.imported} />
+            </>
+          )}
           {specs.map((s, i) => (
             <div className="step" key={s.run}>
               <strong>
@@ -508,6 +518,12 @@ function Detail({ row, select, propose, desktop }) {
                 run: r.id,
                 application: r.application_id,
                 snapshot: r.snapshot.name,
+                ...(r.job_id
+                  ? {
+                      job: `${r.job_name} · v${r.job_version}`,
+                      source_sha256: r.job_sha256,
+                    }
+                  : {}),
                 ...r.settings,
                 hypothesis: r.hypothesis,
                 prediction:
@@ -530,7 +546,7 @@ function Detail({ row, select, propose, desktop }) {
     </article>
   );
 }
-function Proposal({ parent, close, done }) {
+function Proposal({ parent, job, close, done }) {
   const dialog = useRef();
   useEffect(() => {
     dialog.current.showModal();
@@ -556,7 +572,7 @@ function Proposal({ parent, close, done }) {
               reduction_percent: Number(f.reduction),
             },
           })
-        : await api("/experiments", f);
+        : await api(job ? `/jobs/${job.id}/experiments` : "/experiments", f);
       done(run);
     } catch (err) {
       setMessage(err.message);
@@ -624,19 +640,47 @@ function Proposal({ parent, close, done }) {
           <>
             <label>
               Experiment name
-              <input name="name" required maxLength={100} />
+              <input
+                name="name"
+                required
+                defaultValue={job ? `${job.name} v${job.version}` : ""}
+                maxLength={100}
+              />
             </label>
-            <label>
-              Benchmark
-              <select name="benchmark">
-                {Object.keys(value.workloads).map((w) => (
-                  <option key={w}>{w}</option>
-                ))}
-              </select>
-            </label>
+            {job ? (
+              <>
+                <Contract job={job} />
+                <p>
+                  Local Spark 3.5.5 · 2 executor cores · 512 MiB heap. The
+                  baseline uses 32 shuffle partitions. Variants can change that
+                  value and predict a reduction in duration.
+                </p>
+              </>
+            ) : (
+              <label>
+                Benchmark
+                <select name="benchmark">
+                  {Object.keys(value.workloads)
+                    .filter((w) => w !== "transform")
+                    .map((w) => (
+                      <option key={w}>{w}</option>
+                    ))}
+                </select>
+              </label>
+            )}
             <label>
               Snapshot
-              <select name="snapshot" required>
+              <select
+                name="snapshot"
+                required
+                defaultValue={
+                  job
+                    ? value.snapshots.find((s) =>
+                        s.startsWith("events-v1-tiny-"),
+                      )
+                    : undefined
+                }
+              >
                 {value.snapshots.map((s) => (
                   <option key={s}>{s}</option>
                 ))}
@@ -709,6 +753,7 @@ function App() {
           </strong>
           {[
             ["Board", LayoutDashboard],
+            ["Jobs", FileCode2],
             ["Notebook", BookOpen],
           ].map(([name, Icon]) => (
             <button
@@ -727,7 +772,9 @@ function App() {
         </nav>
       </header>
       <main>
-        {page === "Notebook" ? (
+        {page === "Jobs" ? (
+          <Jobs api={api} propose={(job) => open({ job })} />
+        ) : page === "Notebook" ? (
           <Log />
         ) : (
           <>
@@ -809,9 +856,11 @@ function App() {
       </main>
       {modal && (
         <Proposal
-          parent={modal === true ? null : modal}
+          parent={modal === true || modal.job ? null : modal}
+          job={modal.job}
           close={() => open(false)}
           done={(r) => {
+            show("Board");
             open(false);
             search("");
             select(r.id);

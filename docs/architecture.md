@@ -39,4 +39,16 @@ between reads. Run detail, comparison, diagnosis and proposals use the shared
 API. The archived exp001 observations are bundled separately from worker runs.
 The dashboard reports candidates for review; baseline promotion remains manual.
 
+## Imported jobs
+
+`job_versions` stores the original text, SHA-256 and either a typed transformation
+or a reason the file is review-only. Experiments reference an immutable version.
+Import parses the Python syntax tree without loading the module. Only a small
+set of literal grouping, filter and aggregation operations can reach the driver.
+Review checks the translation again and binds it, the version and the source
+digest to the approval. The pinned worktree supplies the trusted adapter;
+uploaded Python stays in PostgreSQL. DuckDB recomputes the expected multiset
+from the verified input independently of Spark. This supports a constrained
+transformation format. Arbitrary code execution would require separate isolation.
+
 See [decisions](adr/), [lifecycle](experiment-lifecycle.md) and [metrics](metrics.md).

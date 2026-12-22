@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, text
 
-from spillway import storage
+from spillway import jobs, storage
 from spillway.domain import WORKLOADS
 from spillway.validation import verified_files
 from spillway.worktrees import checkout
@@ -59,7 +59,10 @@ def review(db: Connection, run: dict, expires: int) -> dict:
     if run["benchmark"] != "sessionize":
         env = envelope["environment"]
         del env["cap"], env["window_group_limit_threshold"]
-        env["shuffle_partitions"] = 32
+        if run["benchmark"] == "transform":
+            envelope["imported"] = jobs.frozen(db, run["job_id"])
+        else:
+            env["shuffle_partitions"] = 32
         if run["benchmark"] == "join":
             env["static_broadcast_threshold"] = -1
             env["adaptive_enabled"] = True

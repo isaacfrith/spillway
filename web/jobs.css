@@ -1,0 +1,93 @@
+.jobs aside h3 {
+  margin: 8px 6px;
+  font-size: 16px;
+}
+.jobs aside .addJob,
+.jobs aside .sample,
+.contract strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.jobs aside .addJob {
+  width: auto;
+  padding: 6px 10px;
+  color: var(--blue);
+}
+.jobs aside .sample {
+  color: var(--blue);
+  margin-top: 16px;
+  justify-content: start;
+  border-top: 1px solid var(--line);
+}
+.jobs .source {
+  width: 100%;
+  min-height: 215px;
+  resize: vertical;
+  padding: 18px 20px;
+  background: #102d48;
+  color: #d9f6f6;
+  font:
+    14px/1.8 ui-monospace,
+    Menlo,
+    monospace;
+  tab-size: 4;
+}
+.jobs summary {
+  color: var(--blue);
+}
+.jobs .actions {
+  margin-top: 16px;
+}
+.jobs [role="alert"] {
+  color: #ae3227;
+}
+.contract {
+  border-left: 3px solid #13977d;
+  background: #effaf6;
+  padding: 16px;
+  margin: 16px 0;
+  font-size: 14px;
+}
+.contract strong {
+  color: #076750;
+}
+.contract p {
+  margin: 6px 0 0;
+}
+.contract dl {
+  margin-bottom: 0;
+}
+.contract dl div {
+  border-color: #d0e9e1;
+}
+@media (max-width: 780px) {
+  .jobs aside {
+    margin-bottom: 16px;
+  }
+  .jobs .source {
+    font-size: 12px;
+    padding: 12px;
+  }
+  .jobs article {
+    padding: 16px;
+  }
+}
+@media (max-width: 500px) {
+  nav {
+    gap: 8px;
+  }
+  nav strong {
+    font-size: 16px;
+  }
+  nav button {
+    font-size: 13px;
+  }
+  nav span {
+    font-size: 0;
+    gap: 0;
+  }
+  nav strong svg {
+    display: none;
+  }
+}

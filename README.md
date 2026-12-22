@@ -15,11 +15,17 @@ and checks isolated worktrees before queueing. The [local worker](docs/local-dev
 supports capacity limits, cancellation, recovery and automatic results collection.
 Compare stored results against the parent and original baseline, even when Spark
 is offline. The worker commits notebook changes locally. Dispatch is opt-in.
-Driver tests use simulations; end-to-end validation on live jobs is outstanding.
+The local worker has completed a live baseline and variant for the adaptive
+join. The five-variant, two-slot validation round is still outstanding.
 
 The [Failure Zoo](docs/failure-zoo.md) also includes an adaptive content join
 and a small-file export. Each has its own knob catalogue, prediction metric and
-independent DuckDB output check. Neither has live Spark measurements yet.
+independent DuckDB output check.
+
+You can also [import a PySpark transformation](docs/local-development.md#import-a-pyspark-job).
+The Jobs page previews grouped event counts or sums on the tiny snapshot,
+registers immutable versions and lets you experiment with shuffle partition counts.
+General Python programs can be saved for review only.
 
 The [agent interface](docs/agent.md) exposes five MCP tools for inspection,
 diagnosis, comparison, proposals and queueing approved runs. `spillway diagnose`

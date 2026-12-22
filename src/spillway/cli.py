@@ -14,7 +14,7 @@ import yaml
 from rich import print
 from rich.table import Table
 
-from spillway.domain import Benchmark, Metric
+from spillway.domain import Builtin, Metric
 from spillway.endpoint import api_url
 from spillway.events import PROFILES, generate
 from spillway.validation import validate
@@ -229,7 +229,7 @@ def cancel(run_id: UUID, reason: Annotated[str, typer.Option()]) -> None:
 
 @experiment.command("create")
 def create(
-    name: str, snapshot: Annotated[str, typer.Option()], benchmark: Benchmark = "sessionize"
+    name: str, snapshot: Annotated[str, typer.Option()], benchmark: Builtin = "sessionize"
 ) -> None:
     """Propose a baseline for an existing snapshot."""
     request("/experiments", {"name": name, "snapshot": snapshot, "benchmark": benchmark})
@@ -280,7 +280,7 @@ def repeat(run_id: UUID) -> None:
 
 @app.command("validate")
 def validate_output(
-    snapshot: Path, output: Path, cap: int = 10_000, benchmark: Benchmark = "sessionize"
+    snapshot: Path, output: Path, cap: int = 10_000, benchmark: Builtin = "sessionize"
 ) -> None:
     """Verify a completed benchmark output against its original snapshot."""
     try:

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
+import duckdb
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, StreamingResponse
@@ -26,13 +27,15 @@ from spillway import (
     comparison,
     desktop,
     diagnosis,
+    jobs,
     logbook,
     plans,
     scheduler,
     storage,
+    validation,
     worker,
 )
-from spillway.domain import WORKLOADS, Experiment, StrictModel, Variant
+from spillway.domain import WORKLOADS, Experiment, ExperimentInput, StrictModel, Variant
 
 
 @asynccontextmanager
@@ -206,6 +209,74 @@ def create(request: Experiment, db: Database) -> dict:
         source_revision(),
         WORKLOADS[request.benchmark].catalogue(),
         request.benchmark,
+    )
+
+
+@app.get("/jobs")
+def job_list(db: Database) -> list[dict]:
+    return [
+        dict(row)
+        for row in db.execute(
+            text("""
+        SELECT id,name,version,sha256,created_at,transform,issue FROM job_versions
+        ORDER BY created_at DESC,id
+    """)
+        ).mappings()
+    ]
+
+
+@app.post("/jobs/validate")
+def inspect_job(request: jobs.Source) -> dict:
+    result = jobs.inspect(request.source)
+    sample = Path("data/snapshots/events-v1-tiny-42-128")
+    if not result["transform"] or not (sample / "manifest.json").is_file():
+        return result
+    try:
+        manifest = json.loads((sample / "manifest.json").read_text())
+        paths = validation.verified_files(sample, manifest)
+        with duckdb.connect(config={"threads": 1, "memory_limit": "256MB"}) as db:
+            db.read_parquet(paths).create_view("events")
+            validation.reference_groups(db, jobs.Transform.model_validate(result["transform"]))
+            rows = db.execute("FROM expected ORDER BY ALL LIMIT 5")
+            result["preview"] = {
+                "columns": [col[0] for col in rows.description],
+                "rows": rows.fetchall(),
+                "snapshot": sample.name,
+            }
+    except (ValueError, KeyError, OSError, duckdb.Error):
+        result["preview_issue"] = "Check the tiny snapshot and its file checksums."
+    return result
+
+
+@app.post("/jobs", status_code=201)
+def register_job(request: jobs.Registration, db: Database) -> dict:
+    return jobs.register(db, request)
+
+
+@app.get("/jobs/{key}")
+def read_job(key: UUID, db: Database) -> dict:
+    try:
+        return jobs.get(db, key)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/jobs/{key}/experiments", status_code=201)
+def job_experiment(key: UUID, request: ExperimentInput, db: Database) -> dict:
+    try:
+        jobs.frozen(db, key)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return storage.baseline(
+        db,
+        request.name,
+        snapshot_info(request.snapshot),
+        source_revision(),
+        WORKLOADS["transform"].catalogue(),
+        "transform",
+        key,
     )
 
 

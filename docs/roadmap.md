@@ -13,4 +13,5 @@
 | M6 | Validate v0.1 with five variants and two slots |
 | M7 | Expand the Failure Zoo and publish controlled measurements |
 | M8 | Ship board, comparison and run detail views |
+| M8.5 | Register versioned local PySpark transformations and validate grouped event results |
 | M9 | Test remote labs and Spark Operator on Kubernetes |

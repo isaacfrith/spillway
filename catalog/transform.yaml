@@ -1,0 +1,4 @@
+spark.sql.shuffle.partitions:
+  minimum: 2
+  maximum: 2000
+  default: 32

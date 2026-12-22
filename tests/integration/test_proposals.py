@@ -152,6 +152,8 @@ def lab(db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tupl
         "benchmarks/sessionize/job.py",
         "catalog/join.yaml",
         "catalog/files.yaml",
+        "catalog/transform.yaml",
+        "benchmarks/transform/job.py",
         "benchmarks/join/job.py",
         "benchmarks/files/job.py",
     ):
@@ -329,6 +331,64 @@ def queued(client: TestClient, run: dict) -> UUID:
     )
     assert client.post(f"{path}/queue").status_code == 200
     return UUID(run["id"])
+
+
+def test_imported_experiment(lab: tuple[TestClient, dict], db: Connection) -> None:
+    client, fixture = lab
+    source = 'def transform(events):\n    return events.groupBy("country").count()\n'
+    body = {"name": "Country groups", "source": source}
+    sample = client.post("/jobs/validate", json={"source": source}).json()["preview"]
+    assert sample["columns"] == ["country", "count"]
+    assert sum(row[1] for row in sample["rows"]) == 10000
+    assert client.post("/jobs/validate", json={"source": source}).json()["transform"]["keys"] == [
+        "country"
+    ]
+    assert client.get("/jobs").json() == []
+    registered = client.post("/jobs", json=body)
+    assert registered.status_code == 201, registered.text
+    first = registered.json()
+    assert first["version"] == 1
+    assert client.post("/jobs", json=body).json()["id"] == first["id"]
+    experiment = {"name": "Country test", "snapshot": fixture["snapshot"]["name"]}
+    assert (
+        client.post("/experiments", json={**experiment, "benchmark": "transform"}).status_code
+        == 422
+    )
+    baseline = client.post(f"/jobs/{first['id']}/experiments", json=experiment).json()
+    assert baseline["job_version"] == 1
+    later = client.post(
+        "/jobs", json={**body, "source": source.replace("country", "device_type")}
+    ).json()
+    assert later["version"] == 2 and later["sha256"] != first["sha256"]
+    unsupported = client.post("/jobs", json={**body, "source": "raise RuntimeError()"}).json()
+    assert unsupported["issue"] and unsupported["transform"] is None
+    assert client.post(f"/jobs/{unsupported['id']}/experiments", json=experiment).status_code == 409
+    assert client.get(f"/jobs/{first['id']}").json()["source"] == source
+    assert "source" not in client.get("/jobs").json()[0]
+    proposal = {
+        "hypothesis": "Smaller partitions",
+        "prediction": {"metric": "duration_ms", "reduction_percent": 10},
+    }
+    url = f"/runs/{baseline['id']}/variants"
+    assert (
+        client.post(url, json={**proposal, "changes": {"output.partitions": 4}}).status_code == 422
+    )
+    child = client.post(
+        url, json={**proposal, "changes": {"spark.sql.shuffle.partitions": 64}}
+    ).json()
+    assert child["job_id"] == first["id"]
+    key = queued(client, baseline)
+    run = scheduler.claim(db, scheduler.Capacity())
+    assert run and run["id"] == key
+    approved = run["approved_specification"]
+    assert approved["imported"]["sha256"] == first["sha256"]
+    assert approved["job"] == "benchmarks/transform/job.py"
+    command = driver_command(run)
+    assert source not in " ".join(command)
+    assert json.loads(command[command.index("--transform") + 1]) == first["transform"]
+    assert "spark.sql.shuffle.partitions=32" in command
+    with pytest.raises(DBAPIError), db.begin_nested():
+        db.execute(text("UPDATE job_versions SET source='changed'"))
 
 
 def test_dashboard_stream(
