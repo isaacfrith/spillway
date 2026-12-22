@@ -1,5 +1,8 @@
 .DEFAULT_GOAL := db
-.PHONY: dashboard
+.PHONY: dashboard desktop
+desktop: export SPILLWAY_DESKTOP=1
+desktop: dashboard
+
 dashboard:
 	npm --prefix web ci
 	npm --prefix web run build

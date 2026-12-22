@@ -53,6 +53,10 @@ stay offline. The board includes three read-only calibration runs, live worker
 status, stage timings, comparisons, diagnosis and the experiment notebook.
 See [dashboard controls](docs/local-development.md#dashboard) for the approval boundary.
 
+On macOS, `make desktop` starts the board with **live one-slot dispatch**.
+Check for queued approvals first. Select a proposed variant, choose **Review
+and run**, and confirm the exact run or pair in the macOS dialog.
+
 ## Experiment workflow
 
 1. Freeze a snapshot and run a baseline. Record skew and disk spill.

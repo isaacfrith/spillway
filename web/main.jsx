@@ -11,6 +11,7 @@ import {
   GitBranch,
   LayoutDashboard,
   Plus,
+  Play,
   Search,
   ShieldCheck,
   Timer,
@@ -234,7 +235,116 @@ function Compare({ run, report, select }) {
     </section>
   );
 }
-function Detail({ row, select, propose }) {
+function Review({ run, close, done }) {
+  const dialog = useRef();
+  useEffect(() => {
+    dialog.current.showModal();
+  }, []);
+  const url = `/board/${run.id}`;
+  const { value, error } = useData(run.id, () => api(url + "/review"));
+  const [busy, setBusy] = useState(false),
+    [message, setMessage] = useState("");
+  const specs = value
+    ? (value.envelope.runs || [value]).map((m) => m.envelope)
+    : [];
+  const first = specs[0],
+    last = specs.at(-1);
+  async function start() {
+    setBusy(true);
+    try {
+      const result = await api(url + "/start", {
+        digest: value.digest,
+        expires_epoch: first.expires_epoch,
+      });
+      done(result.queued);
+    } catch (e) {
+      setMessage(e.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <dialog
+      className="review"
+      ref={dialog}
+      onCancel={(e) => (busy ? e.preventDefault() : close())}
+    >
+      <div className="line">
+        <h2>Review and run</h2>
+        <button disabled={busy} onClick={close} aria-label="Close review">
+          <X size={16} />
+        </button>
+      </div>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !first ? (
+        <p>Loading specifications…</p>
+      ) : (
+        <>
+          <p>
+            {run.name} · {first.snapshot.manifest.events.toLocaleString()}{" "}
+            events · {first.snapshot.name}
+          </p>
+          {specs.map((s, i) => (
+            <div className="step" key={s.run}>
+              <strong>
+                {i + 1}. {s.parent ? "Variant" : "Baseline"} · {short(s.run)}
+              </strong>
+              <Pairs
+                values={
+                  s.change
+                    ? { [s.change.key]: `${s.change.from} → ${s.change.to}` }
+                    : s.settings
+                }
+              />
+              {s.prediction && (
+                <p>
+                  {s.hypothesis} Prediction: ≥{s.prediction.reduction_percent}%
+                  less {label(s.prediction.metric)}.
+                </p>
+              )}
+            </div>
+          ))}
+          {specs.length === 2 && (
+            <p>
+              The variant waits for a successful baseline, verified output and
+              complete metrics.
+            </p>
+          )}
+          <p>
+            One slot · {first.environment.executor_cores} executor cores ·{" "}
+            {first.max_runtime_seconds / 60} min per run. Approval ends{" "}
+            {new Date(last.expires_epoch * 1000).toLocaleString()}.
+          </p>
+          <details>
+            <summary>Frozen specifications</summary>
+            <pre>{JSON.stringify(value.envelope, null, 2)}</pre>
+          </details>
+          <p>Match this digest in the macOS prompt before confirming:</p>
+          <code>{value.digest}</code>
+          {message && <p role="alert">{message}</p>}
+          <button className="primary" disabled={busy} onClick={start}>
+            <Play size={16} />
+            {busy
+              ? "Waiting for macOS confirmation…"
+              : `Approve and run ${specs.length === 2 ? "both" : first.parent ? "variant" : "baseline"}`}
+          </button>
+        </>
+      )}
+    </dialog>
+  );
+}
+function Detail({ row, select, propose, desktop }) {
+  const [review, setReview] = useState(false),
+    [notice, setNotice] = useState("");
+  async function stop() {
+    setNotice("Confirm cancellation in macOS.");
+    try {
+      await api(`/board/${row.id}/stop`, {});
+      setNotice("Stop requested. Waiting for driver termination.");
+    } catch (e) {
+      setNotice(e.message);
+    }
+  }
   const [tab, set] = useState("Overview");
   const { value, error } = useData(JSON.stringify(row), async () => {
     if (row.archived) return [row, row, null];
@@ -276,12 +386,52 @@ function Detail({ row, select, propose }) {
           </div>
         </div>
         {!r.archived && (
-          <button onClick={() => propose(r)}>
-            <GitBranch size={16} />
-            New variant
-          </button>
+          <div className="line">
+            <button onClick={() => propose(r)}>
+              <GitBranch size={16} />
+              New variant
+            </button>
+            {desktop && r.execution === "proposed" && (
+              <button className="primary" onClick={() => setReview(true)}>
+                <Play size={16} />
+                Review and run
+              </button>
+            )}
+            {desktop &&
+              [
+                "queued",
+                "submitting",
+                "running",
+                "reconciliation_required",
+              ].includes(r.execution) && (
+                <button className="failed" onClick={stop}>
+                  Stop experiment
+                </button>
+              )}
+          </div>
         )}
       </div>
+      {review && (
+        <Review
+          run={r}
+          close={() => setReview(false)}
+          done={(keys) => {
+            setReview(false);
+            setNotice(
+              `Queued: ${keys.map(short).join(", ")}. Follow run status on the board.`,
+            );
+          }}
+        />
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {r.execution === "queued" && r.parent_id && (
+        <p>
+          Waiting for admission.{" "}
+          <button onClick={() => select(r.parent_id)}>
+            View parent {short(r.parent_id)}
+          </button>
+        </p>
+      )}
       <div className="tabs">
         {["Overview", "Compare", "Diagnosis"].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => set(t)}>
@@ -498,8 +648,8 @@ function Proposal({ parent, close, done }) {
           </>
         )}
         <p>
-          Creates an unapproved proposal. The operator reviews and queues runs
-          separately.
+          Creates a proposal for review. No Spark job starts until you approve
+          it.
         </p>
         {message && <p role="alert">{message}</p>}
         <button className="primary" disabled={!value || busy}>
@@ -646,7 +796,13 @@ function App() {
                 ))}
                 {!visible.length && <p>No matching runs.</p>}
               </aside>
-              <Detail key={row.id} row={row} select={select} propose={open} />
+              <Detail
+                key={row.id}
+                row={row}
+                select={select}
+                propose={open}
+                desktop={board.desktop}
+              />
             </div>
           </>
         )}

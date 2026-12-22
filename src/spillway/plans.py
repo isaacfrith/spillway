@@ -104,11 +104,23 @@ def review(db: Connection, key: UUID, expires: int) -> dict:
     plan = show(db, key)
     if plan["approved_at"] or any(r["execution"] != "proposed" for r in plan["runs"]):
         raise ValueError("Plan is no longer awaiting approval")
-    members = [approvals.review(db, storage.read_run(db, r["id"]), expires) for r in plan["runs"]]
+    return describe(
+        db,
+        [storage.read_run(db, r["id"]) for r in plan["runs"]],
+        expires,
+        plan["slots"],
+        plan["failure_limit"],
+    )
+
+
+def describe(
+    db: Connection, runs: list[dict], expires: int, slots: int, failure_limit: int
+) -> dict:
+    members = [approvals.review(db, r, expires) for r in runs]
     envelope = {
-        "plan_id": str(key),
-        "slots": plan["slots"],
-        "failure_limit": plan["failure_limit"],
+        "plan_id": str(runs[0]["experiment_id"]),
+        "slots": slots,
+        "failure_limit": failure_limit,
         "max_runs": len(members),
         "expires_epoch": expires,
         "runs": members,

@@ -21,7 +21,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
 from typer.testing import CliRunner
 
-from spillway import api, cli, logbook, results, scheduler, storage, worker
+from spillway import api, cli, desktop, logbook, results, scheduler, storage, worker
 from spillway.domain import Catalogue
 from spillway.events import generate
 from spillway.runner import Observation
@@ -351,6 +351,67 @@ def test_dashboard_stream(
     assert active["occupied"] == 1
     assert active["runs"][0]["execution"] == "submitting"
     assert "approved_specification" not in active["runs"][0]
+
+
+@pytest.mark.parametrize("pair", [True, False])
+def test_desktop_decision(
+    lab: tuple[TestClient, dict], db: Connection, monkeypatch: pytest.MonkeyPatch, pair: bool
+) -> None:
+    client, parent = lab
+    selected = parent
+    if pair:
+        selected = client.post(
+            f"/runs/{parent['id']}/variants",
+            json={
+                "changes": {"spark.sql.shuffle.partitions": 64},
+                "hypothesis": "Reduce sort pressure",
+                "prediction": {"reduction_percent": 25},
+            },
+        ).json()
+    path = f"/board/{selected['id']}"
+    headers = {"host": "127.0.0.1:8766", "origin": "http://127.0.0.1:8766"}
+    monkeypatch.setattr(desktop, "enabled", lambda: False)
+    assert client.get(path + "/review", headers=headers).status_code == 403
+    monkeypatch.setattr(desktop, "enabled", lambda: True)
+    preview = client.get(path + "/review", headers=headers).json()
+    choice = {"digest": preview["digest"], "expires_epoch": preview["envelope"]["expires_epoch"]}
+
+    def decline(message: str) -> None:
+        raise ValueError("Declined")
+
+    monkeypatch.setattr(desktop, "confirm", decline)
+    assert client.post(path + "/start", json=choice, headers=headers).status_code == 409
+    assert db.scalar(text("SELECT count(*) FROM approvals")) == 0
+    assert db.scalar(text("SELECT count(*) FROM plans")) == 0
+    prompts = []
+    monkeypatch.setattr(desktop, "confirm", prompts.append)
+    assert (
+        client.post(
+            path + "/start", json=choice, headers={**headers, "origin": "https://example.org"}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            path + "/start", json={**choice, "digest": "0" * 64}, headers=headers
+        ).status_code
+        == 409
+    )
+    assert not prompts
+    response = client.post(path + "/start", json=choice, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["queued"] == ([parent["id"], selected["id"]] if pair else [parent["id"]])
+    assert choice["digest"] in prompts[0]
+    assert client.post(path + "/start", json=choice, headers=headers).status_code == 409
+    assert len(prompts) == 1
+    capacity = scheduler.Capacity(slots=2, cores=4, driver_mib=2048)
+    run = scheduler.claim(db, capacity)
+    assert run and str(run["id"]) == parent["id"]
+    assert not scheduler.claim(db, capacity)
+    assert client.post(path + "/stop", headers=headers).status_code == 200
+    assert storage.read_run(db, run["id"])["execution"] == "cancellation_requested"
+    if pair:
+        assert storage.read_run(db, UUID(selected["id"]))["execution"] == "cancelled"
 
 
 def test_two_slot_round(lab: tuple[TestClient, dict], db: Connection) -> None:

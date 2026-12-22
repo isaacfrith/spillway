@@ -1,17 +1,19 @@
 """Local experiment control plane. Only the operator can approve a run."""
 
+import asyncio
 import hashlib
 import json
 import os
 import secrets
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -19,10 +21,34 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, text
 
-from spillway import approvals, comparison, diagnosis, logbook, plans, scheduler, storage
+from spillway import (
+    approvals,
+    comparison,
+    desktop,
+    diagnosis,
+    logbook,
+    plans,
+    scheduler,
+    storage,
+    worker,
+)
 from spillway.domain import WORKLOADS, Experiment, StrictModel, Variant
 
-app = FastAPI(title="Spillway")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    if not desktop.enabled():
+        yield
+        return
+    async with asyncio.TaskGroup() as group:
+        task = group.create_task(worker.serve(scheduler.Capacity()))
+        try:
+            yield
+        finally:
+            task.cancel()
+
+
+app = FastAPI(title="Spillway", lifespan=lifespan)
 if Path("web/dist").is_dir():
     app.mount("/dashboard", StaticFiles(directory="web/dist", html=True), name="dashboard")
 bearer = HTTPBearer(auto_error=False)
@@ -69,7 +95,44 @@ def board(db: Connection) -> dict:
         text("SELECT count(*) FROM runs WHERE execution=ANY(:states)"),
         {"states": list(scheduler.ACTIVE)},
     )
-    return {"runs": storage.list_runs(db, 100), "occupied": occupied}
+    return {"runs": storage.list_runs(db, 100), "occupied": occupied, "desktop": desktop.enabled()}
+
+
+def local_desktop(request: Request) -> None:
+    if not desktop.enabled() or request.headers.get("host") != "127.0.0.1:8766":
+        raise HTTPException(403, "Desktop mode is disabled")
+    if request.method == "POST" and request.headers.get("origin") != "http://127.0.0.1:8766":
+        raise HTTPException(403, "Use the local dashboard")
+
+
+@app.get("/board/{key}/review", dependencies=[Depends(local_desktop)])
+def review_desktop(key: UUID, db: Database) -> dict:
+    try:
+        return desktop.review(db, key, int(time.time()) + 3600)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/board/{key}/start", dependencies=[Depends(local_desktop)])
+def start_desktop(key: UUID, decision: Decision, db: Database) -> dict:
+    try:
+        return desktop.start(db, key, decision.digest, decision.expires_epoch)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/board/{key}/stop", dependencies=[Depends(local_desktop)])
+def stop_desktop(key: UUID, db: Database) -> dict:
+    try:
+        return desktop.stop(db, key)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 def updates() -> Iterator[str]:

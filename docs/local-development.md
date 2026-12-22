@@ -74,8 +74,21 @@ dashboard after rebuilding assets or changing Python code.
 - Search recent runs by name, status, ID, benchmark or changed setting. The
   connection indicator tracks the board stream; it cannot confirm worker health.
 - Create an experiment from a local snapshot or propose one change from a
-  worker run. For siblings select the same parent again. Review and queue
-  separately through the operator workflow. The browser never needs a token.
+  worker run. For siblings select the same parent again. The browser never needs a token.
+- On macOS, `make desktop` instead of `make dashboard` enables human confirmation
+  and a single live worker. It processes any previously queued approvals. Check
+  the queue first and do not run another worker alongside it. Open the exact
+  `http://127.0.0.1:8766/dashboard/` URL. Select a proposed variant and click
+  **Review and run**. If its baseline is proposed, the two existing runs form
+  one exclusive plan. A validated parent allows a standalone variant. Selecting
+  a baseline alone reviews only that baseline. Existing YAML plans use the CLI.
+  The approval window lasts one hour from review, with 30 minutes per run.
+  Check the digest and run IDs in the native prompt. Cancel or let the prompt
+  time out to leave the proposals unchanged. **Stop experiment** requests
+  cancellation of all unfinished plan members after macOS confirmation.
+  Leave the app running until termination is confirmed. Only confirm prompts
+  you initiated. This relies on control of the local desktop and is unsuitable
+  for shared hosts. Remote agents must not have desktop automation privileges.
 - Compare with the parent or original baseline. Predictions always refer to
   the parent. The review indicator is advisory. Check correctness, overlap,
   repeated measurements and plan evidence before selecting a baseline.

@@ -550,3 +550,38 @@ dialog p {
     gap: 15px;
   }
 }
+.review {
+  width: min(630px, 94vw);
+  overflow-wrap: anywhere;
+}
+.review pre {
+  overflow: auto;
+  max-height: 240px;
+}
+.review code {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.review .step {
+  border-left: 3px solid var(--blue);
+  padding: 12px;
+  background: #f3f7fb;
+  margin: 12px 0;
+}
+.step dl,
+.step p {
+  margin: 5px 0 0;
+  font-size: 14px;
+}
+.step dl div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border: none;
+  padding: 0;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
