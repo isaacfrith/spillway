@@ -14,8 +14,8 @@ MARKER = "<!-- spillway:generated -->"
 END = "<!-- /spillway:generated -->"
 HEADER = """## Worker runs
 
-| Run | Parent | Revision | Change vs parent | Predicted spill reduction | Verdict | Disk spill | Failed tasks | Duration | Correctness | Execution | Metrics |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"""
+| Run | Benchmark | Parent | Revision | Change vs parent | Predicted reduction | Verdict | Disk spill | Output files | Failed tasks | Duration | Correctness | Execution | Metrics |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"""
 
 
 def render(db: Connection) -> str:
@@ -38,12 +38,16 @@ def render(db: Connection) -> str:
         duration = measurements.get("duration_ms")
         cells = [
             key,
+            run["benchmark"],
             run["parent_id"],
             run["source_revision"][:7],
             label,
-            f"≥{run['prediction']['reduction_percent']}%" if run["prediction"] else None,
+            f"{run['prediction']['metric']} ≥{run['prediction']['reduction_percent']}%"
+            if run["prediction"]
+            else None,
             verdict(run, parent),
             f"{disk:,} B" if disk is not None else None,
+            run["output_files"],
             measurements.get("failed_tasks"),
             f"{duration / 1000:,.3f} s" if duration is not None else None,
             run["correctness"],

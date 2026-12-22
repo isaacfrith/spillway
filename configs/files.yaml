@@ -1,0 +1,10 @@
+name: FZ-003 play event export
+benchmark: files
+snapshot: events-v1-standard-42-128
+slots: 1
+failure_limit: 1
+variants:
+  - changes:
+      output.partitions: 8
+    hypothesis: Fewer nonempty writer partitions may reduce the number of small Parquet files while preserving every play event.
+    prediction: {metric: output_files, reduction_percent: 90}

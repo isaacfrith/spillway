@@ -14,6 +14,7 @@ import yaml
 from rich import print
 from rich.table import Table
 
+from spillway.domain import Benchmark, Metric
 from spillway.events import PROFILES, generate
 from spillway.validation import validate
 
@@ -224,9 +225,11 @@ def cancel(run_id: UUID, reason: Annotated[str, typer.Option()]) -> None:
 
 
 @experiment.command("create")
-def create(name: str, snapshot: Annotated[str, typer.Option()]) -> None:
+def create(
+    name: str, snapshot: Annotated[str, typer.Option()], benchmark: Benchmark = "sessionize"
+) -> None:
     """Propose a baseline for an existing snapshot."""
-    request("/experiments", {"name": name, "snapshot": snapshot})
+    request("/experiments", {"name": name, "snapshot": snapshot, "benchmark": benchmark})
 
 
 @variant.command("new")
@@ -234,7 +237,8 @@ def new(
     parent: Annotated[UUID, typer.Option("--from")],
     changes: Annotated[list[str], typer.Option("--set")],
     hypothesis: Annotated[str, typer.Option()],
-    reduction: Annotated[int, typer.Option("--spill-reduction", min=1, max=100)],
+    reduction: Annotated[int, typer.Option("--reduction", "--spill-reduction", min=1, max=100)],
+    metric: Metric = "disk_spill_bytes",
 ) -> None:
     """Propose a single typed change against a parent run."""
     values = {}
@@ -242,13 +246,13 @@ def new(
         key, _, value = item.partition("=")
         if not key or not value or key in values:
             raise typer.BadParameter("Use distinct --set key=value arguments")
-        values[key] = int(value) if value.isdecimal() else value
+        values[key] = int(value) if value.removeprefix("-").isdecimal() else value
     request(
         f"/runs/{parent}/variants",
         {
             "changes": values,
             "hypothesis": hypothesis,
-            "prediction": {"reduction_percent": reduction},
+            "prediction": {"metric": metric, "reduction_percent": reduction},
         },
     )
 
@@ -272,14 +276,16 @@ def repeat(run_id: UUID) -> None:
 
 
 @app.command("validate")
-def validate_output(snapshot: Path, output: Path, cap: int = 10_000) -> None:
-    """Verify a completed FZ-001 output against its original snapshot."""
+def validate_output(
+    snapshot: Path, output: Path, cap: int = 10_000, benchmark: Benchmark = "sessionize"
+) -> None:
+    """Verify a completed benchmark output against its original snapshot."""
     try:
-        count = validate(snapshot, output, cap)
+        count = validate(snapshot, output, cap, benchmark=benchmark)
     except (ValueError, OSError) as exc:
         typer.echo(f"Validation failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    print(f"Verified {count:,} sessions")
+    print(f"Verified {count:,} rows")
 
 
 @data.command("generate")

@@ -1,0 +1,4 @@
+output.partitions:
+  minimum: 1
+  maximum: 256
+  default: 256

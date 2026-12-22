@@ -33,7 +33,8 @@ happen separately in the trusted CLI. A queued job can start immediately.
   permits a proposal to raise shuffle partitions to 64 from a lower setting.
   This is a starting hypothesis. It cannot split a single heavy key.
 - Three or more net additional broadcast hash joins in a completed adaptive
-  execution produce a catalogue gap. No broadcast knob is currently approved.
+  execution produce a catalogue gap for the sessionizer. The adaptive broadcast
+  threshold is available only in the separate FZ-002 operator catalogue.
 
 Failed, incomplete, overlapping or incorrect runs retain observations. Only
 successful, validated runs with complete metrics, positive disk spill and no

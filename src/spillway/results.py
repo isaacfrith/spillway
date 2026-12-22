@@ -17,7 +17,7 @@ from spillway.validation import OutputMismatch, validate
 log = logging.getLogger(__name__)
 
 
-def check_output(run: dict) -> str:
+def check_output(run: dict) -> tuple[str, int | None]:
     spec = run["approved_specification"]
     snapshot = Path("data/snapshots") / spec["snapshot"]["name"]
     raw = (snapshot / "manifest.json").read_bytes()
@@ -32,10 +32,12 @@ def check_output(run: dict) -> str:
         timeout=120,
     )
     try:
-        validate(snapshot, output, spec["environment"]["cap"])
+        validate(
+            snapshot, output, spec["environment"].get("cap", 10_000), benchmark=run["benchmark"]
+        )
     except OutputMismatch:
-        return "failed"
-    return "passed"
+        return "failed", None
+    return "passed", len(list(output.glob("*.parquet")))
 
 
 def collect(db: Connection, key: UUID) -> None:
@@ -44,6 +46,7 @@ def collect(db: Connection, key: UUID) -> None:
         raise ValueError("Only terminal runs can be collected")
     errors = []
     availability, correctness = run["metrics"], run["correctness"]
+    output_files = run["output_files"]
     if availability == "pending":
         if not run["application_id"]:
             availability = "unavailable"
@@ -69,7 +72,7 @@ def collect(db: Connection, key: UUID) -> None:
                 errors.append(f"History: {type(exc).__name__}")
     if correctness == "pending" and run["execution"] == "succeeded":
         try:
-            correctness = check_output(run)
+            correctness, output_files = check_output(run)
         except (OSError, ValueError, subprocess.SubprocessError, duckdb.Error) as exc:
             errors.append(f"Validation: {type(exc).__name__}")
     elif correctness == "pending":
@@ -81,7 +84,7 @@ def collect(db: Connection, key: UUID) -> None:
             correctness = "unavailable"
     db.execute(
         text("""
-        UPDATE runs SET metrics=:availability, correctness=:correctness,
+        UPDATE runs SET metrics=:availability, correctness=:correctness, output_files=:files,
           collection_note=:note, collection_attempts=collection_attempts+1,
           retry_after=clock_timestamp()+make_interval(secs => :delay)
         WHERE id=:id
@@ -90,6 +93,7 @@ def collect(db: Connection, key: UUID) -> None:
             "id": key,
             "availability": availability,
             "correctness": correctness,
+            "files": output_files,
             "note": "; ".join(errors) or None,
             "delay": 10 * 2 ** run["collection_attempts"],
         },

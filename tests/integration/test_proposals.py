@@ -1,5 +1,6 @@
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import duckdb
 import pytest
 import yaml
 from alembic import command
@@ -20,6 +22,7 @@ from sqlalchemy.exc import DBAPIError
 from typer.testing import CliRunner
 
 from spillway import api, cli, logbook, results, scheduler, storage, worker
+from spillway.domain import Catalogue
 from spillway.events import generate
 from spillway.runner import Observation
 from spillway.runner import command as driver_command
@@ -49,10 +52,10 @@ def db() -> Iterator[Connection]:
 def test_api_lineage(db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "data/snapshots"
     snapshot = generate(root, "tiny", 42)
-    catalogue = api.Catalogue.load()
+    catalogue = Catalogue.load()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(api, "source_revision", lambda: "a" * 40)
-    monkeypatch.setattr(api.Catalogue, "load", staticmethod(lambda: catalogue))
+    monkeypatch.setattr(Catalogue, "load", staticmethod(lambda path: catalogue))
     client = TestClient(api.app)
     request = {"name": "skew", "snapshot": snapshot.name}
     result = client.post("/experiments", json=request)
@@ -92,7 +95,7 @@ def test_api_lineage(db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_lost_submission_is_never_requeued(db: Connection) -> None:
-    run = storage.baseline(db, "lost", {}, "a" * 40, api.Catalogue.load())
+    run = storage.baseline(db, "lost", {}, "a" * 40, Catalogue.load())
     other = storage.repeat(db, run["id"])
     db.execute(
         text("""
@@ -115,7 +118,7 @@ def test_lost_submission_is_never_requeued(db: Connection) -> None:
 
 
 def test_cli_uses_shared_api(db: Connection, monkeypatch: pytest.MonkeyPatch) -> None:
-    run = storage.baseline(db, "cli", {}, "a" * 40, api.Catalogue.load())
+    run = storage.baseline(db, "cli", {}, "a" * 40, Catalogue.load())
     client = TestClient(api.app)
 
     def route(method: str, url: str, **options: Any) -> Any:
@@ -143,7 +146,15 @@ def test_cli_uses_shared_api(db: Connection, monkeypatch: pytest.MonkeyPatch) ->
 
 @pytest.fixture
 def lab(db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, dict]:
-    for file in ("catalog/knobs.yaml", "catalog/rules.yaml", "benchmarks/sessionize/job.py"):
+    for file in (
+        "catalog/knobs.yaml",
+        "catalog/rules.yaml",
+        "benchmarks/sessionize/job.py",
+        "catalog/join.yaml",
+        "catalog/files.yaml",
+        "benchmarks/join/job.py",
+        "benchmarks/files/job.py",
+    ):
         destination = tmp_path / file
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, destination)
@@ -448,7 +459,7 @@ def test_results_and_offline_notebook(
     subprocess.run(["git", "add", "EXPERIMENTS.md"], check=True)
     subprocess.run(["git", "commit", "-qm", "test: seed notebook"], check=True)
     ids = []
-    monkeypatch.setattr(results, "check_output", lambda run: "passed")
+    monkeypatch.setattr(results, "check_output", lambda run: ("passed", 1))
     for i, spill in enumerate([1000, 400, 100]):
         if i:
             parent = client.post(
@@ -527,7 +538,7 @@ def test_agent_only_proposes_a_matched_rule(
         "sql": [],
     }
     monkeypatch.setattr(results.metrics, "capture", lambda app: raw)
-    monkeypatch.setattr(results, "check_output", lambda run: "passed")
+    monkeypatch.setattr(results, "check_output", lambda run: ("passed", 1))
     assert results.next_result(db) == key
     diagnosis = client.get(f"/runs/{key}/diagnosis")
     assert diagnosis.json()["findings"][0]["rule_id"] == "severe_task_skew"
@@ -616,7 +627,7 @@ def test_validation_round(
         }
 
     monkeypatch.setattr(results.metrics, "capture", snapshot)
-    monkeypatch.setattr(results, "check_output", lambda run: "passed")
+    monkeypatch.setattr(results, "check_output", lambda run: ("passed", 1))
     driver = SimulatedDriver()
     # A larger worker budget must still respect the approved two-slot limit.
     capacity = scheduler.Capacity(slots=3, cores=6, driver_mib=3072)
@@ -705,3 +716,93 @@ def test_cancel_running_plan(lab: tuple[TestClient, dict], db: Connection) -> No
     worker.reconcile(db, run["id"], driver)
     assert client.get(path).json()["progress"]["cancelled"] == 6
     assert scheduler.claim(db, scheduler.Capacity()) is None
+
+
+@pytest.mark.parametrize("case", ["join", "files"])
+def test_benchmark_round(
+    lab: tuple[TestClient, dict], db: Connection, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    client, fixture = lab
+    config = Path(__file__).resolve().parents[2] / f"configs/{case}.yaml"
+    body = yaml.safe_load(config.read_text())
+    body["snapshot"] = fixture["snapshot"]["name"]
+    plan = client.post("/plans", json=body).json()
+    assert plan["benchmark"] == case
+    root = f"/runs/{plan['runs'][0]['id']}"
+    variant = body["variants"][0]
+    for invalid in (
+        {"changes": {"session.cap.position": "before_window"}},
+        {"prediction": {"metric": "disk_spill_bytes", "reduction_percent": 10}},
+    ):
+        assert client.post(f"{root}/variants", json=variant | invalid).status_code == 422
+    assert client.get(f"{root}/diagnosis").json()["eligible"] is False
+    path = f"/plans/{plan['id']}"
+    until = int(time.time()) + 600
+    preview = client.get(f"{path}/review?expires_epoch={until}").json()
+    decision_body = {"expires_epoch": until, "digest": preview["digest"]}
+    assert client.post(f"{path}/start", json=decision_body, headers=OPERATOR).status_code == 200
+    driver = SimulatedDriver()
+    driver.state = "exited"
+    for i, member in enumerate(plan["runs"]):
+        run = scheduler.claim(db, scheduler.Capacity())
+        assert run and str(run["id"]) == member["id"]
+        spec = run["approved_specification"]
+        assert spec["job"] == f"benchmarks/{case}/job.py"
+        args = driver_command(run)
+        assert "--position" not in args
+        if case == "join":
+            assert "spark.sql.autoBroadcastJoinThreshold=-1" in args
+            assert f"spark.sql.adaptive.autoBroadcastJoinThreshold={[-1, 10485760][i]}" in args
+        else:
+            assert args[-2:] == ["--partitions", ["256", "8"][i]]
+        worker.reconcile(db, run["id"], driver, initial=True)
+        raw = {
+            "application": {
+                "name": run["driver_name"],
+                "attempts": [{"duration": 1000 - i * 200, "appSparkVersion": "3.5.5"}],
+            },
+            "stages": [
+                {
+                    "stageId": 0,
+                    "attemptId": 0,
+                    "status": "COMPLETE",
+                    "diskBytesSpilled": 0,
+                    "numFailedTasks": 0,
+                    "memoryBytesSpilled": 0,
+                    "shuffleReadBytes": 10,
+                    "shuffleWriteBytes": 10,
+                }
+            ],
+            "sql": [],
+        }
+
+        def copy_output(
+            command: list[str], job: str = spec["job"], index: int = i, **kwargs: Any
+        ) -> None:
+            assert command[:2] == ["docker", "cp"]
+            output = Path(command[-1])
+            output.mkdir()
+            (output / "_SUCCESS").touch()
+            query = runpy.run_path(job)["QUERY"]
+            with duckdb.connect() as conn:
+                conn.read_parquet(str(next(Path("data").rglob("*.parquet")))).create_view("events")
+                conn.sql(query).create_view("exported")
+                parts = 10 if case == "files" and index == 0 else 1
+                for part in range(parts):
+                    sql = "FROM exported"
+                    if parts > 1:
+                        sql += f" WHERE event_id % {parts} = {part}"
+                    conn.execute(
+                        f"COPY ({sql}) TO ? (FORMAT PARQUET)", [str(output / f"{part}.parquet")]
+                    )
+
+        with monkeypatch.context() as patch:
+            patch.setattr(results.metrics, "capture", lambda app, data=raw: data)
+            patch.setattr(results.subprocess, "run", copy_output)
+            assert results.next_result(db) == run["id"]
+    comparison = client.get(f"/runs/{plan['runs'][1]['id']}/compare").json()
+    assert comparison["verdict"] == "supported"
+    metric = variant["prediction"]["metric"]
+    assert comparison["parent"]["metrics"][metric]["percent"] == (-20 if case == "join" else -90)
+    assert metric in logbook.render(db)
+    assert client.get(path).json()["progress"]["validated"] == 2

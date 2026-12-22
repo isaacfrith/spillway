@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy import Connection, text
 
 from spillway import approvals, storage
-from spillway.domain import Catalogue, Experiment, Variant
+from spillway.domain import WORKLOADS, Experiment, Variant
 
 
 class Plan(Experiment):
@@ -18,8 +18,8 @@ class Plan(Experiment):
 
 
 def prepare(db: Connection, request: Plan, snapshot: dict, revision: str) -> dict:
-    catalogue = Catalogue.load()
-    baseline = storage.baseline(db, request.name, snapshot, revision, catalogue)
+    catalogue = WORKLOADS[request.benchmark].catalogue()
+    baseline = storage.baseline(db, request.name, snapshot, revision, catalogue, request.benchmark)
     key = baseline["experiment_id"]
     db.execute(
         text("INSERT INTO plans(id,slots,failure_limit) VALUES (:id,:slots,:failures)"),
@@ -27,7 +27,7 @@ def prepare(db: Connection, request: Plan, snapshot: dict, revision: str) -> dic
     )
     runs = [baseline]
     for variant in request.variants:
-        child = storage.propose(db, baseline["id"], variant, catalogue)
+        child = storage.propose(db, baseline["id"], variant)
         if any(run["settings"] == child["settings"] for run in runs):
             raise ValueError("Duplicate variant; use a separate repeat proposal")
         runs.append(child)
@@ -72,7 +72,7 @@ def show(db: Connection, key: UUID) -> dict:
     plan = (
         db.execute(
             text("""
-        SELECT p.*,e.name,e.source_revision,e.snapshot,a.approved_at,a.expires_at,a.digest
+        SELECT p.*,e.name,e.benchmark,e.source_revision,e.snapshot,a.approved_at,a.expires_at,a.digest
         FROM plans p JOIN experiments e USING(id)
         LEFT JOIN plan_approvals a ON a.plan_id=p.id WHERE p.id=:id
     """),
@@ -88,7 +88,7 @@ def show(db: Connection, key: UUID) -> dict:
         SELECT m.ordinal,r.id,r.execution,r.correctness,r.metrics,r.cancel_reason,
                r.dispatch_at,r.finished_at,r.application_id,s.changed_key,s.settings,
                s.hypothesis,s.prediction,r.execution_note,r.collection_note,
-               ms.summary->'metrics' AS measurements
+               r.output_files, ms.summary->'metrics' AS measurements
         FROM plan_members m JOIN runs r ON r.id=m.run_id
         JOIN specifications s ON s.id=r.specification_id
         LEFT JOIN metric_snapshots ms ON ms.run_id=r.id

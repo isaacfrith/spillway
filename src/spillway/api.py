@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection
 
 from spillway import approvals, comparison, diagnosis, logbook, plans, scheduler, storage
-from spillway.domain import Catalogue, Experiment, StrictModel, Variant
+from spillway.domain import WORKLOADS, Experiment, StrictModel, Variant
 
 app = FastAPI(title="Spillway")
 bearer = HTTPBearer(auto_error=False)
@@ -85,7 +85,12 @@ def source_revision() -> str:
 @app.post("/experiments", status_code=201)
 def create(request: Experiment, db: Database) -> dict:
     return storage.baseline(
-        db, request.name, snapshot_info(request.snapshot), source_revision(), Catalogue.load()
+        db,
+        request.name,
+        snapshot_info(request.snapshot),
+        source_revision(),
+        WORKLOADS[request.benchmark].catalogue(),
+        request.benchmark,
     )
 
 
@@ -187,7 +192,7 @@ def suggest(run_id: UUID, request: diagnosis.Suggestion, db: Database) -> dict:
 @app.post("/runs/{run_id}/variants", status_code=201)
 def propose(run_id: UUID, request: Variant, db: Database) -> dict:
     try:
-        return storage.propose(db, run_id, request, Catalogue.load())
+        return storage.propose(db, run_id, request)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:

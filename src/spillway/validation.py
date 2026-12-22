@@ -1,10 +1,12 @@
-"""Check FZ-001 results outside the Spark measurement window."""
+"""Check benchmark results outside the Spark measurement window."""
 
 import hashlib
 import json
 from pathlib import Path
 
 import duckdb
+
+from spillway.domain import Benchmark
 
 
 class OutputMismatch(ValueError):
@@ -28,15 +30,67 @@ def verified_files(snapshot: Path, manifest: dict) -> list[str]:
     return paths
 
 
-def validate(snapshot: Path, output: Path, cap: int = 10_000) -> int:
-    """Return verified session count, raising on incomplete or inconsistent data."""
+def validate_export(db: duckdb.DuckDBPyConnection, benchmark: Benchmark) -> int:
+    if benchmark == "join":
+        # Derive the lookup arithmetically, without building or joining a dimension.
+        expected = """
+            SELECT CASE WHEN content_id BETWEEN 0 AND 9999 AND content_id % 7 != 0
+                        THEN content_id % 16 END AS genre,
+                   count(*) AS event_count, sum(event_id) AS event_id_sum,
+                   sum(playback_position_ms) AS playback_ms
+            FROM events GROUP BY 1
+        """
+    elif benchmark == "files":
+        # Input event IDs are unique. Account for both retained and excluded events.
+        expected = "SELECT event_id, session_id, content_id, playback_position_ms FROM events"
+    else:
+        raise ValueError("Unknown export contract")
+    reference = db.sql(expected)
+    actual = db.table("actual")
+    if reference.columns != actual.columns or any(str(t) != "BIGINT" for t in actual.types):
+        raise OutputMismatch("Unexpected export schema")
+    if benchmark == "files":
+        counts = db.execute("""
+            SELECT count(a.event_id), count(DISTINCT a.event_id), count(*) FILTER (
+                WHERE e.event_id IS NULL
+                   OR (e.event_type = 'play') IS DISTINCT FROM (a.event_id IS NOT NULL)
+                   OR (a.event_id IS NOT NULL AND (
+                       a.session_id IS DISTINCT FROM e.session_id
+                       OR a.content_id IS DISTINCT FROM e.content_id
+                       OR a.playback_position_ms IS DISTINCT FROM e.playback_position_ms))
+            )
+            FROM events e FULL OUTER JOIN actual a ON a.event_id = e.event_id
+        """).fetchone()
+        if not counts or counts[0] != counts[1] or counts[2]:
+            raise OutputMismatch("Incorrect play event export")
+        return counts[0]
+    reference.create_view("expected")
+    counts = db.execute("""
+        SELECT (SELECT count(*) FROM expected),
+               EXISTS (FROM expected EXCEPT ALL FROM actual),
+               EXISTS (FROM actual EXCEPT ALL FROM expected)
+    """).fetchone()
+    if not counts or counts[1] or counts[2]:
+        raise OutputMismatch(f"Incorrect {benchmark} output")
+    return counts[0]
+
+
+def validate(
+    snapshot: Path, output: Path, cap: int = 10_000, *, benchmark: Benchmark = "sessionize"
+) -> int:
+    """Return the verified row count, raising on incomplete or inconsistent data."""
     if cap < 1 or not (output / "_SUCCESS").is_file():
         raise ValueError("Require a positive cap and a complete Spark output")
     manifest = json.loads((snapshot / "manifest.json").read_text())
     paths = verified_files(snapshot, manifest)
     with duckdb.connect(config={"threads": 4, "memory_limit": "4GB"}) as db:
         db.read_parquet(paths).create_view("events")
-        db.read_parquet(str(output / "*.parquet")).create_view("actual")
+        parts = sorted(output.rglob("*.parquet"))
+        if not parts or any(p.parent != output or not p.is_file() for p in parts):
+            raise OutputMismatch("Expected flat Parquet output")
+        db.read_parquet(
+            [str(p) for p in parts], union_by_name=True, hive_partitioning=False
+        ).create_view("actual")
         counts = db.execute("""
             SELECT count(*), count(distinct event_id), count(distinct session_id),
                    count(event_timestamp), count(event_attributes) FROM events
@@ -44,6 +98,8 @@ def validate(snapshot: Path, output: Path, cap: int = 10_000) -> int:
         n = manifest["events"]
         if counts != (n, n, manifest["sessions"], n, n):
             raise ValueError("Input counts, uniqueness or nullability violated")
+        if benchmark != "sessionize":
+            return validate_export(db, benchmark)
         # Recompute from the original input. EXCEPT ALL also catches duplicate output rows.
         result = db.execute(
             """

@@ -13,6 +13,9 @@ def report(db: Connection, key: UUID) -> dict:
         db.scalar(text("SELECT summary FROM metric_snapshots WHERE run_id=:key"), {"key": key})
         or {}
     )
+    if run["benchmark"] == "files":
+        run["summary"].setdefault("metrics", {})["output_files"] = run["output_files"]
+        run["summary"]["output_files_source"] = "Validated Parquet files in the retained output"
     run["overlap"] = db.scalar(
         text("""
         SELECT EXISTS (
@@ -73,10 +76,13 @@ def verdict(run: dict, parent: dict | None) -> str:
         return "—"
     if run["correctness"] == "failed":
         return "invalid"
-    spill = (parent or {}).get("metrics", {}).get("disk_spill_bytes", {})
-    if spill.get("quality") != "comparable" or spill.get("percent") is None:
+    metric = run["prediction"].get("metric", "disk_spill_bytes")
+    change = (parent or {}).get("metrics", {}).get(metric, {})
+    if change.get("quality") != "comparable" or change.get("percent") is None:
         return "inconclusive"
-    return "supported" if -spill["percent"] >= run["prediction"]["reduction_percent"] else "refuted"
+    return (
+        "supported" if -change["percent"] >= run["prediction"]["reduction_percent"] else "refuted"
+    )
 
 
 def compare(db: Connection, key: UUID) -> dict:
@@ -97,6 +103,7 @@ def compare(db: Connection, key: UUID) -> dict:
         )
     return {
         "run_id": str(key),
+        "benchmark": run["benchmark"],
         "execution": run["execution"],
         "correctness": run["correctness"],
         "availability": run["metrics"],

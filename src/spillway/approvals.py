@@ -8,14 +8,15 @@ from uuid import UUID
 from sqlalchemy import Connection, text
 
 from spillway import storage
-from spillway.domain import Catalogue
+from spillway.domain import WORKLOADS
 from spillway.validation import verified_files
 from spillway.worktrees import checkout
 
 
 def review(db: Connection, run: dict, expires: int) -> dict:
     snapshot = run["snapshot"]
-    catalogue = Catalogue.load()
+    workload = WORKLOADS[run["benchmark"]]
+    catalogue = workload.catalogue()
     if catalogue.digest != run["catalogue_digest"]:
         raise ValueError("Catalogue changed since proposal")
     change = None
@@ -40,7 +41,7 @@ def review(db: Connection, run: dict, expires: int) -> dict:
         "hypothesis": run["hypothesis"],
         "prediction": run["prediction"],
         "output": f"/outputs/{run['experiment_id']}/{run['id']}",
-        "job": "benchmarks/sessionize/job.py",
+        "job": workload.job,
         "environment": {
             "image": "apache/spark:3.5.5-scala2.12-java17-python3-ubuntu",
             "executor_cores": 2,
@@ -55,6 +56,13 @@ def review(db: Connection, run: dict, expires: int) -> dict:
         "max_runtime_seconds": 1800,
         "expires_epoch": expires,
     }
+    if run["benchmark"] != "sessionize":
+        env = envelope["environment"]
+        del env["cap"], env["window_group_limit_threshold"]
+        env["shuffle_partitions"] = 32
+        if run["benchmark"] == "join":
+            env["static_broadcast_threshold"] = -1
+            env["adaptive_enabled"] = True
     raw = json.dumps(envelope, sort_keys=True, separators=(",", ":")).encode()
     return {"digest": hashlib.sha256(raw).hexdigest(), "envelope": envelope}
 
@@ -80,10 +88,11 @@ def _verify(run: dict, *, create: bool) -> None:
         raise ValueError("Manifest has changed")
     verified_files(path, snapshot["manifest"])
     root = checkout(run, create=create)
-    if Catalogue.load(root / "catalog/knobs.yaml").digest != run["catalogue_digest"]:
+    workload = WORKLOADS[run["benchmark"]]
+    if workload.catalogue(root).digest != run["catalogue_digest"]:
         raise ValueError("Checkout catalogue differs from proposal")
-    if not (root / "benchmarks/sessionize/job.py").is_file():
-        raise ValueError("Missing sessionizer in worktree")
+    if not (root / workload.job).is_file():
+        raise ValueError("Missing benchmark in worktree")
 
 
 def approve(

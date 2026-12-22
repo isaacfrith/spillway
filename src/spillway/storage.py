@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, create_engine, text
 
-from spillway.domain import Catalogue, Settings, Variant
+from spillway.domain import WORKLOADS, Benchmark, Catalogue, Settings, Variant
 
 engine = create_engine(
     os.environ.get(
@@ -21,7 +21,7 @@ engine = create_engine(
 def list_runs(db: Connection, limit: int) -> list[dict[str, Any]]:
     rows = db.execute(
         text("""
-            SELECT r.id, r.experiment_id, e.name, s.parent_id, s.changed_key,
+            SELECT r.id, r.experiment_id, e.name, e.benchmark, s.parent_id, s.changed_key,
                    r.execution, r.correctness, r.metrics, r.created_at
             FROM runs r JOIN experiments e ON e.id=r.experiment_id
             JOIN specifications s ON s.id=r.specification_id
@@ -37,7 +37,7 @@ def read_run(db: Connection, run_id: UUID) -> dict[str, Any]:
         db.execute(
             text("""
             SELECT r.*, s.parent_id, s.settings, s.hypothesis, s.prediction, s.changed_key,
-                   e.name, e.snapshot, e.source_revision, e.catalogue_digest,
+                   e.name, e.benchmark, e.snapshot, e.source_revision, e.catalogue_digest,
                    a.approved_at, a.expires_at, a.approved_by, a.digest AS approval_digest,
                    a.envelope AS approved_specification
             FROM runs r JOIN specifications s ON s.id=r.specification_id
@@ -92,27 +92,37 @@ def _specification(
 
 
 def baseline(
-    db: Connection, name: str, snapshot: dict, revision: str, catalogue: Catalogue
+    db: Connection,
+    name: str,
+    snapshot: dict,
+    revision: str,
+    catalogue: Catalogue,
+    benchmark: Benchmark = "sessionize",
 ) -> dict[str, Any]:
     experiment = uuid4()
     db.execute(
         text("""
-            INSERT INTO experiments (id,name,snapshot,source_revision,catalogue_digest)
-            VALUES (:id,:name,:snapshot,:revision,:digest)
+            INSERT INTO experiments (id,name,snapshot,source_revision,catalogue_digest,benchmark)
+            VALUES (:id,:name,:snapshot,:revision,:digest,:benchmark)
         """),
         {
             "id": experiment,
             "name": name,
             "snapshot": json.dumps(snapshot),
             "revision": revision,
+            "benchmark": benchmark,
             "digest": catalogue.digest,
         },
     )
     return _specification(db, experiment, catalogue.defaults())
 
 
-def propose(db: Connection, run_id: UUID, variant: Variant, catalogue: Catalogue) -> dict[str, Any]:
+def propose(db: Connection, run_id: UUID, variant: Variant) -> dict[str, Any]:
     parent = read_run(db, run_id)
+    workload = WORKLOADS[parent["benchmark"]]
+    if variant.prediction.metric != workload.metric:
+        raise ValueError(f"Predict a reduction in {workload.metric} for this benchmark")
+    catalogue = workload.catalogue()
     if parent["catalogue_digest"] != catalogue.digest:
         raise ValueError("Catalogue changed since this experiment was created")
     key, settings = catalogue.derive(parent["settings"], variant.changes)

@@ -38,6 +38,7 @@ def build_server(blind_run: UUID | None = None) -> MCPServer:
             key: run[key]
             for key in (
                 "id",
+                "benchmark",
                 "parent_id",
                 "execution",
                 "settings",

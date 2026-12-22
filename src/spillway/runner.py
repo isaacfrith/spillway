@@ -67,9 +67,35 @@ def command(run: dict) -> list[str]:
     name = run["driver_name"]
     job = checkout(run, create=False).resolve() / spec["job"]
     if job.is_symlink() or not job.is_file():
-        raise ValueError("Expected the pinned sessionizer source")
+        raise ValueError("Expected the pinned benchmark source")
     snapshot = spec["snapshot"]["name"]
     source = Path("data").resolve()
+    arguments = []
+    configs = []
+    match run["benchmark"]:
+        case "sessionize":
+            partitions = settings["spark.sql.shuffle.partitions"]
+            configs = [
+                "--conf",
+                f"spark.sql.optimizer.windowGroupLimitThreshold={env['window_group_limit_threshold']}",
+            ]
+            arguments = ["--position", settings["session.cap.position"], "--cap", str(env["cap"])]
+        case "join":
+            partitions = env["shuffle_partitions"]
+            threshold = "spark.sql.adaptive.autoBroadcastJoinThreshold"
+            configs = [
+                "--conf",
+                f"spark.sql.adaptive.enabled={str(env['adaptive_enabled']).lower()}",
+                "--conf",
+                f"spark.sql.autoBroadcastJoinThreshold={env['static_broadcast_threshold']}",
+                "--conf",
+                f"{threshold}={settings[threshold]}",
+            ]
+        case "files":
+            partitions = env["shuffle_partitions"]
+            arguments = ["--partitions", str(settings["output.partitions"])]
+        case _:
+            raise ValueError("Unknown benchmark")
     return [
         "run",
         "--detach",
@@ -117,20 +143,16 @@ def command(run: dict) -> list[str]:
         "--conf",
         f"spark.sql.session.timeZone={env['timezone']}",
         "--conf",
-        f"spark.sql.shuffle.partitions={settings['spark.sql.shuffle.partitions']}",
+        f"spark.sql.shuffle.partitions={partitions}",
         "--conf",
         f"spark.sql.adaptive.coalescePartitions.enabled={str(env['adaptive_coalescing']).lower()}",
-        "--conf",
-        f"spark.sql.optimizer.windowGroupLimitThreshold={env['window_group_limit_threshold']}",
+        *configs,
         "/job.py",
         "--input",
         f"/data/snapshots/{snapshot}/event_date=*/event_hour=*/*.parquet",
         "--output",
         spec["output"],
-        "--position",
-        settings["session.cap.position"],
-        "--cap",
-        str(env["cap"]),
+        *arguments,
     ]
 
 

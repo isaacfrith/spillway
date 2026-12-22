@@ -1,0 +1,10 @@
+name: FZ-002 adaptive content join
+benchmark: join
+snapshot: events-v1-standard-42-128
+slots: 1
+failure_limit: 1
+variants:
+  - changes:
+      spark.sql.adaptive.autoBroadcastJoinThreshold: 10485760
+    hypothesis: Broadcasting the filtered title dimension at runtime may avoid sorting both sides of the join.
+    prediction: {metric: duration_ms, reduction_percent: 10}

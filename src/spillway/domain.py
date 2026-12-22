@@ -67,13 +67,37 @@ class Catalogue:
         return changed[0], child
 
 
+type Benchmark = Literal["sessionize", "join", "files"]
+type Metric = Literal["disk_spill_bytes", "duration_ms", "output_files"]
+
+
+@dataclass(frozen=True)
+class Workload:
+    job: str
+    catalogue_path: str
+    metric: Metric
+
+    def catalogue(self, root: Path = Path(".")) -> Catalogue:
+        return Catalogue.load(root / self.catalogue_path)
+
+
+WORKLOADS = {
+    "sessionize": Workload(
+        "benchmarks/sessionize/job.py", "catalog/knobs.yaml", "disk_spill_bytes"
+    ),
+    "join": Workload("benchmarks/join/job.py", "catalog/join.yaml", "duration_ms"),
+    "files": Workload("benchmarks/files/job.py", "catalog/files.yaml", "output_files"),
+}
+
+
 class Experiment(StrictModel):
+    benchmark: Benchmark = "sessionize"
     name: str = Field(min_length=1, max_length=100)
     snapshot: str = Field(pattern=r"^events-v1-(tiny|small|standard)-[0-9]+-[0-9]+$")
 
 
 class Prediction(StrictModel):
-    metric: Literal["disk_spill_bytes"] = "disk_spill_bytes"
+    metric: Metric = "disk_spill_bytes"
     reduction_percent: int = Field(ge=1, le=100)
 
 

@@ -88,6 +88,13 @@ def evaluate(run: dict, catalogue: Catalogue, rules: list[Rule]) -> dict:
 
 def diagnose(db: Connection, key: UUID) -> dict:
     run = comparison.report(db, key)
+    if run["benchmark"] != "sessionize":
+        return {
+            "evidence": run["summary"].get("metrics", {}),
+            "eligible": False,
+            "findings": [],
+            "reason": "No reviewed tuning rules for this benchmark",
+        }
     catalogue = Catalogue.load()
     if catalogue.digest != run["catalogue_digest"]:
         raise ValueError("Knob catalogue differs from this experiment")
@@ -105,5 +112,5 @@ def suggest(db: Connection, key: UUID, suggestion: Suggestion) -> dict:
                 hypothesis=suggestion.hypothesis,
                 prediction=suggestion.prediction,
             )
-            return storage.propose(db, key, variant, Catalogue.load())
+            return storage.propose(db, key, variant)
     raise ValueError("No eligible change for this rule and parent")

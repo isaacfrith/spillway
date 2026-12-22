@@ -17,6 +17,10 @@ Compare stored results against the parent and original baseline, even when Spark
 is offline. The worker commits notebook changes locally. Dispatch is opt-in.
 Driver tests use simulations; end-to-end validation on live jobs is outstanding.
 
+The [Failure Zoo](docs/failure-zoo.md) also includes an adaptive content join
+and a small-file export. Each has its own knob catalogue, prediction metric and
+independent DuckDB output check. Neither has live Spark measurements yet.
+
 The [agent interface](docs/agent.md) exposes five MCP tools for inspection,
 diagnosis, comparison, proposals and queueing approved runs. `spillway diagnose`
 also works without an LLM.

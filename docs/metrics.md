@@ -11,7 +11,9 @@ native Spark data because upstream summaries can substitute zeros.
 | Task p99/p50 | Within one stage attempt, unavailable for a zero median |
 | Failed tasks and stage retries | Counts with attempt identity retained |
 | Peak execution memory | Label scope and units; never infer process utilisation |
-| Duration and shuffle bytes | Secondary evidence with contention recorded |
+| Duration (ms) | Spark application attempt duration; primary prediction metric for FZ-002 |
+| Shuffle bytes | Secondary evidence with contention recorded |
+| Output files | Count of validated Parquet parts in the retained output; FZ-003 uses this count for predictions |
 
 Compare against the parent and original baseline. Classify each metric as comparable,
 qualified, incomparable or insufficient data. Record concurrent load and flag single
