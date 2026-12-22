@@ -10,7 +10,7 @@ db:
 	docker compose up -d --wait postgres
 	uv run --locked alembic upgrade head
 api:
-	uv run --locked uvicorn spillway.api:app --host 127.0.0.1 --port 8765
+	uv run --locked uvicorn spillway.api:app --host 127.0.0.1 --port "$${SPILLWAY_API_PORT:-8765}"
 test-integration: db
 	SPILLWAY_INTEGRATION=1 uv run --locked pytest -q tests/integration
 setup:

@@ -7,9 +7,11 @@ from uuid import UUID
 import httpx
 from mcp.server.mcpserver import MCPServer
 
+from spillway.endpoint import api_url
+
 
 async def call(run_id: UUID, action: str = "", body: dict | None = None) -> dict:
-    url = f"http://127.0.0.1:8765/runs/{run_id}{action}"
+    url = f"{api_url()}/runs/{run_id}{action}"
     async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
         response = await client.request("GET" if body is None else "POST", url, json=body)
     if response.is_error:

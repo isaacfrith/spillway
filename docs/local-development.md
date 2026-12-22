@@ -91,6 +91,11 @@ writes screenshots under `.spillway/`.
 
 ## Approve and queue one run
 
+If port 8765 is occupied, set `export SPILLWAY_API_PORT=8767` in the terminal
+running `make api` and in its CLI clients. The MCP bridge also accepts this
+port setting. All clients stay on loopback. Check the server started successfully
+before entering an approval. Keep the dashboard on its separate port 8766.
+
 Run `make db` after updating to apply migrations. Provide the same randomly
 generated `SPILLWAY_OPERATOR_TOKEN` (at least 32 characters) to `make api` and
 the trusted operator CLI through a private environment. The API reads the token

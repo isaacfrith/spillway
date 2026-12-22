@@ -10,7 +10,8 @@ revision available locally. Historical calibration runs predate the rule file.
 Use the repository's `.venv/bin/spillway-mcp` as the stdio command after
 `make setup`, or run `uv run --locked spillway-mcp` from the project root.
 Provide the client with a run UUID. The server connects only to the local API on
-port 8765. It refuses to start with `SPILLWAY_OPERATOR_TOKEN` in its environment.
+port 8765 by default (`SPILLWAY_API_PORT` overrides the port). It refuses to start
+with `SPILLWAY_OPERATOR_TOKEN` in its environment.
 The requesting agent handles language generation; Spillway requires no LLM credentials.
 
 | Tool | Inputs | Effect |

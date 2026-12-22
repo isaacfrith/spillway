@@ -15,6 +15,7 @@ from rich import print
 from rich.table import Table
 
 from spillway.domain import Benchmark, Metric
+from spillway.endpoint import api_url
 from spillway.events import PROFILES, generate
 from spillway.validation import validate
 
@@ -169,13 +170,15 @@ def fetch(path: str, body: dict | None = None, *, token: str | None = None) -> d
     try:
         response = httpx.request(
             "GET" if body is None else "POST",
-            f"http://127.0.0.1:8765{path}",
+            f"{api_url()}{path}",
             json=body,
             headers={"Authorization": f"Bearer {token}"} if token else {},
             timeout=120,
             trust_env=False,
         )
         response.raise_for_status()
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     except httpx.HTTPStatusError as exc:
         typer.echo(exc.response.text, err=True)
         raise typer.Exit(1) from exc
