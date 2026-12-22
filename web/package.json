@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "format:check": "prettier --check '*.{js,jsx,css,html}'",
+    "smoke": "node smoke.js",
     "build": "vite build --base=/dashboard/",
     "test": "node --test *.test.js"
   },

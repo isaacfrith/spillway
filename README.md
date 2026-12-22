@@ -1,88 +1,78 @@
 # Spillway
 
-**A controlled experiment lab for Apache Spark performance tuning.**
+**Test one Spark setting at a time and verify the output before trusting a speedup.**
 
-When a handful of oversized sessions dominate a Spark job, does capping them earlier
-reduce spill without changing the output? Spillway starts with that question. The goal
-is to test one change at a time, record a prediction before submission and compare
-the result with both the parent run and the original baseline.
+[![CI](https://github.com/isaacfrith/spillway/actions/workflows/ci.yml/badge.svg)](https://github.com/isaacfrith/spillway/actions/workflows/ci.yml)
 
-**[Development status](https://github.com/isaacfrith/spillway/milestones).**
-Local cluster checks, deterministic input generation, the [sessionizer](benchmarks/sessionize/)
-and full-output validation are available. The local API stores proposals and
-lineage, records [operator approval](docs/local-development.md#approve-and-queue-one-run)
-and checks isolated worktrees before queueing. The [local worker](docs/local-development.md#local-worker)
-supports capacity limits, cancellation, recovery and automatic results collection.
-Compare stored results against the parent and original baseline, even when Spark
-is offline. The worker commits notebook changes locally. Dispatch is opt-in.
-The local worker has completed a live baseline and variant for the adaptive
-join. The five-variant, two-slot validation round is still outstanding.
+Spillway is a local experiment lab for Apache Spark. Freeze a job and dataset,
+predict the effect of one change, then compare the results against both the
+parent run and the original baseline. DuckDB independently checks the output.
+Spark execution requires operator approval.
 
-The [Failure Zoo](docs/failure-zoo.md) also includes an adaptive content join
-and a small-file export. Each has its own knob catalogue, prediction metric and
-independent DuckDB output check.
+## Explore the dashboard
 
-You can also [import a PySpark transformation](docs/local-development.md#import-a-pyspark-job).
-Start in [Datasets](docs/local-development.md#import-a-dataset) to import CSV or
-Parquet, inspect a sample and choose a column to group by.
-The Jobs page previews grouped counts or supported sums on the selected snapshot,
-registers immutable versions and lets you experiment with shuffle partition counts.
-General Python programs can be saved for review only.
-
-The [agent interface](docs/agent.md) exposes five MCP tools for inspection,
-diagnosis, comparison, proposals and queueing approved runs. `spillway diagnose`
-also works without an LLM.
-
-## Try the local lab
-
-Requires Git, Make, uv, Python 3.12 and Docker Compose v2. Run from the repository root.
+Requires Git, Make, uv, Python 3.12, Node.js 22.12+, npm and Docker Compose v2.
+From the repository root:
 
 ```sh
-make setup check
-make up
-uv run spillway preflight
+make setup
+make db
 make data-tiny
+make dashboard
 ```
 
-Allow Spark a few seconds to register its worker. Inspect the [master](http://localhost:8080)
-and [History Server](http://localhost:18080). An empty application list is expected
-before the first submission. `make down` stops services and retains volumes.
+Open [Spillway](http://127.0.0.1:8766/dashboard/). This starts the dashboard
+in review mode. Spark can stay offline.
 
-See [local development](docs/local-development.md) for the
-[proposal walkthrough](docs/local-development.md#propose-an-experiment),
-dataset sizes and the Kubeflow connection check.
+| Page | Try this |
+| --- | --- |
+| Experiments | Open **Calibration archive** to see a verified baseline and a failed variant. |
+| Datasets | Inspect the 10,000-row snapshot or [import CSV or Parquet](docs/local-development.md#import-a-dataset). |
+| Jobs | Validate the example to preview row counts, then [register a version](docs/local-development.md#import-a-pyspark-job). |
+| Notebook | Review recorded outcomes and evidence in the [experiment log](EXPERIMENTS.md). |
 
-## Experiment board
+The editor supports a subset of PySpark for grouped counts and sums. Arbitrary
+Python files are review-only. Use this lab on a trusted machine: local API
+clients can read registered source and preview data.
 
-With Node.js 22.12+ and npm installed, run `make db` and `make dashboard`,
-then open [the dashboard](http://127.0.0.1:8766/dashboard/). It serves the
-React board and the shared FastAPI application on one local port. Spark can
-stay offline. The board includes three read-only calibration runs, live worker
-status, stage timings, comparisons, diagnosis and the experiment notebook.
-See [dashboard controls](docs/local-development.md#dashboard) for the approval boundary.
+## Run an experiment
 
-On macOS, `make desktop` starts the board with **live one-slot dispatch**.
-Check for queued approvals first. Select a proposed variant, choose **Review
-and run**, and confirm the exact run or pair in the macOS dialog.
+On macOS, stop the review server and check for pending approvals before
+starting the single-slot worker. Previously approved jobs can start immediately.
 
-## Experiment workflow
+```sh
+make up
+uv run spillway preflight
+make desktop
+```
 
-1. Freeze a snapshot and run a baseline. Record skew and disk spill.
-2. Propose `session.cap.position: after_window → before_window`. Keep the same cap
-   and ordering. A request to change the cap size too becomes a sibling proposal.
-3. Have a human approve the exact run specification or a [bounded plan](docs/local-development.md#bounded-plans).
-4. Check the output against the [contract](docs/failure-zoo.md), compare stage
-   metrics and adaptive plans, then score the prediction in the [lab log](EXPERIMENTS.md).
+1. Choose **New experiment**, select **Adaptive broadcast join** and an input,
+   then **Create baseline**.
+2. Choose **New variant**. For example, change the adaptive broadcast threshold
+   from `-1` to `10485760` bytes. Record why you expect the change to help
+   and the duration reduction you predict.
+3. On the variant, choose **Review and run**. Verify the digest and run IDs
+   in the macOS prompt. The variant waits for a successful baseline with
+   verified output and complete measurements.
+4. Open **Performance** to inspect elapsed time, **Graph** for the captured SQL
+   plan and **Compare** for metric differences. Views depend on the available
+   evidence. The worker commits notebook updates locally.
+
+See [dashboard controls](docs/local-development.md#dashboard), the
+[CLI walkthrough](docs/local-development.md#propose-an-experiment) and the
+[MCP agent interface](docs/agent.md). `make down` stops services and retains volumes.
 
 ## Results and limits
 
-The [first baseline](EXPERIMENTS.md) processed 30 million events and spilled 1.54 GB.
+The [calibration baseline](EXPERIMENTS.md) processed 30 million events and spilled 1.54 GB.
 Every session summary matched the reference query. The early-cap run failed after
 executor heartbeat loss, so the effect of that change remains unknown.
 Laptop experiments demonstrate the method;
 settings found here may behave differently on production clusters. Concurrent jobs
 share resources, a single pair cannot establish variability, and storage memory
-cannot establish peak process usage.
+cannot establish peak process usage. The [benchmark catalogue](docs/failure-zoo.md)
+describes each correctness check. The five-variant, two-slot validation run
+is still outstanding.
 
 [Architecture](docs/architecture.md) · [Glossary](GLOSSARY.md) ·
 [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)

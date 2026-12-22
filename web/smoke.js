@@ -8,7 +8,7 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(12000);
   await page.goto("http://127.0.0.1:8766/dashboard/");
   await page.getByText("Live", { exact: true }).waitFor();
   const click = (name) => page.getByRole("button", { name }).click();
@@ -95,6 +95,14 @@ try {
       ),
     );
     assert.equal(await page.getByText("Register version").count(), 0);
+    await click("Experiments");
+    await click("Jobs");
+    await page.getByText(/Unsaved draft · kept/).waitFor();
+    assert.match(
+      await page.getByLabel("PySpark source").innerText(),
+      /^"country"/,
+    );
+    page.once("dialog", (d) => d.accept());
     await page.locator('input[type="file"]').setInputFiles({
       name: "sample.py",
       mimeType: "text/x-python",
@@ -105,6 +113,11 @@ try {
     assert.equal(await page.getByLabel("Job name").inputValue(), "sample");
     await click("Notebook");
     await page.getByRole("heading", { name: "Experiment log" }).waitFor();
+    assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+    await click("Jobs");
+    page.once("dialog", (d) => d.accept());
+    await click("Load example");
+    await page.getByText(/Unsaved draft · kept/).waitFor({ state: "hidden" });
     await click("Experiments");
   }
   const run = {

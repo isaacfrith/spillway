@@ -100,10 +100,11 @@ dashboard after rebuilding assets or changing Python code.
   retaining the original applications, run `uv run python tools/calibration.py`
   and review the diff before rebuilding. No Spark application is submitted.
 
-Run `npm --prefix web test` for view logic. With the dashboard running and
-Chrome installed, run `node smoke.js` from `web/` for desktop and mobile checks.
+Run `npm --prefix web test` for view logic and `npm --prefix web run format:check`
+for formatting. With the dashboard running, the tiny snapshot present and
+Chrome installed, run `npm --prefix web run smoke` for desktop and mobile checks.
 The browser test uses intercepted responses for the comparison fixture and
-writes screenshots under `.spillway/`.
+writes screenshots under `.spillway/screenshots/`.
 
 ## Import a dataset
 
@@ -168,7 +169,9 @@ Run `make db` to apply migration 0007. Generate the tiny snapshot with
 `make data-tiny` if it does not exist. Start the dashboard as above.
 
 1. Open **Jobs**. Choose an input snapshot. Click a column to insert it or use
-   Ctrl+Space for suggestions. Edit the example, paste a function or import a UTF-8 `.py`
+   Ctrl+Space for suggestions. Unsaved edits survive navigation within this
+   tab. Register a version before closing or refreshing the page.
+   Edit the example, paste a function or import a UTF-8 `.py`
    file (64 KiB maximum). Remove secrets and private information first. The
    local API exposes saved source to other clients with access to this lab.
 2. Choose **Validate job**. This parses the source without importing it. If

@@ -6,14 +6,23 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm --prefix web ci
+      - run: npm --prefix web run format:check
       - run: npm --prefix web test
       - run: npm --prefix web run build
       - run: make setup check
       - run: docker compose config -q
       - run: make test-integration
+      - name: Check desktop and mobile workflows in Chrome
+        run: |
+          make data-tiny
+          .venv/bin/uvicorn spillway.api:app --host 127.0.0.1 --port 8766 --no-access-log &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:8766/dashboard/
+          npm --prefix web run smoke

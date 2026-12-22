@@ -56,7 +56,7 @@ button {
   font-size: 14px;
   justify-content: center;
 }
-button:hover {
+button:where(:enabled):hover {
   background: #edf4ff;
 }
 :focus-visible {
@@ -155,7 +155,7 @@ p {
   border: 0;
   padding: 13px 18px;
 }
-.primary:hover {
+button.primary:enabled:hover {
   background: #1146ab;
 }
 .layout {
@@ -475,18 +475,41 @@ dialog p {
     border: 0;
   }
 }
-@media (max-width: 780px) {
+@media (max-width: 900px) {
   nav {
-    gap: 12px;
-    height: 58px;
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 0;
+    height: auto;
   }
   nav strong {
+    grid-column: 1/4;
+    height: 46px;
     margin: 0;
-    font-size: 18px;
+    font-size: 20px;
+  }
+  nav strong svg {
+    width: 25px;
+  }
+  nav span {
+    grid-column: 4;
+    grid-row: 1;
+    font-size: 12px;
+  }
+  nav button {
+    height: 42px;
+    padding-inline: 0;
+  }
+}
+@media (max-width: 550px) {
+  nav button {
+    font-size: 13px;
   }
   nav button svg {
     display: none;
   }
+}
+@media (max-width: 780px) {
   .heading {
     margin: 20px 0;
   }
@@ -536,16 +559,6 @@ dialog p {
   }
 }
 @media (max-width: 440px) {
-  nav strong svg {
-    display: none;
-  }
-  nav {
-    gap: 6px;
-  }
-  nav span {
-    font-size: 11px;
-    gap: 4px;
-  }
   .heading {
     gap: 15px;
   }
@@ -583,5 +596,64 @@ dialog p {
 }
 button:disabled {
   opacity: 0.6;
-  cursor: wait;
+  cursor: not-allowed;
+}
+.notebook :is(h2, h3) {
+  margin: 28px 0 12px;
+}
+.notebook p,
+.notebook li {
+  max-width: 78ch;
+  line-height: 1.7;
+}
+.notebook .scroll {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 16px 0;
+}
+.notebook table {
+  margin: 0;
+  white-space: nowrap;
+}
+.notebook tr:last-child td {
+  border: 0;
+}
+.notebook tr:hover td {
+  background: #f6faff;
+}
+.notebook pre {
+  overflow: auto;
+  background: #f2f6fa;
+  padding: 14px;
+}
+.notebook a {
+  color: var(--blue);
+}
+.notebook code {
+  font-size: 0.92em;
+}
+dialog {
+  color: inherit;
+  max-height: 90dvh;
+}
+dialog form > .primary {
+  width: 100%;
+}
+dialog textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+label {
+  font-weight: 600;
+}
+label :is(input, select, textarea) {
+  font-weight: 400;
+  min-width: 0;
+}
+.tabs {
+  flex-wrap: wrap;
+  height: auto;
+}
+.tabs button {
+  min-height: 44px;
 }

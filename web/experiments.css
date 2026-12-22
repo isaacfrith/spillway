@@ -7,6 +7,7 @@
 }
 .directory {
   padding: 0;
+  margin-top: 0;
   margin-bottom: 18px;
   overflow-wrap: anywhere;
 }
@@ -19,7 +20,8 @@
   gap: 10px;
   font-size: 19px;
 }
-.directory svg,
+.directory h2 svg,
+.directory button > svg,
 .archiveLink,
 .back {
   color: var(--blue);
@@ -27,7 +29,10 @@
 .directory button {
   display: grid;
   width: 100%;
-  grid-template-columns: 2fr 1.4fr 1fr auto;
+  grid-template-columns:
+    minmax(160px, 1.3fr) minmax(140px, 1fr) minmax(240px, 1.6fr)
+    minmax(126px, auto) auto;
+  gap: 22px;
   align-items: center;
   text-align: left;
   padding: 21px 24px;
@@ -39,6 +44,69 @@
 }
 .directory strong {
   font-size: 18px;
+}
+.directory .runState {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  font-size: 13px;
+  font-weight: 600;
+  color: #785008;
+  background: #fff5dc;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.runState[data-state="Completed"] {
+  color: #07644e;
+  background: #e2f6ed;
+}
+.runState[data-state="Needs attention"] {
+  background: #fff0ea;
+  color: #972f20;
+}
+.runState[data-state="In progress"] {
+  background: #edf4ff;
+  color: #184da8;
+}
+.readings {
+  display: grid;
+  gap: 6px;
+  max-width: 370px;
+}
+.directory .readings small {
+  margin: 0;
+}
+.readout {
+  display: grid;
+  grid-template-columns: 72px 1fr 80px;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.readout b {
+  text-align: right;
+}
+.rail {
+  background: #e5edf6;
+  border-radius: 3px;
+  overflow: hidden;
+  height: 8px;
+}
+.rail span {
+  background: #6b86a1;
+  display: block;
+  height: 100%;
+}
+.readout + .readout .rail span {
+  background: var(--blue);
+}
+.unmeasured {
+  color: var(--muted);
+}
+.archiveLink small {
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
 }
 .directory button small,
 .runList button > small {
@@ -95,19 +163,25 @@
 .measure + .measure > div > div {
   background: #185bd6;
 }
-@media (max-width: 780px) {
+@media (max-width: 940px) {
   .directory button {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
   }
-  .directory button svg {
+  .directory button > svg {
     justify-self: end;
     grid-column: 2;
     grid-row: 1;
   }
-  .directory button span:nth-child(3) {
-    text-align: right;
-    font-size: 13px;
+  .directory .runState {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .readings,
+  .unmeasured {
+    grid-column: 1/-1;
+    max-width: none;
   }
   .directory > .line,
   .directory button {
@@ -126,21 +200,5 @@
   }
   .heading p {
     display: block;
-  }
-}
-@media (max-width: 500px) {
-  nav {
-    gap: 6px;
-  }
-  nav button {
-    font-size: 12px;
-    padding-inline: 2px;
-  }
-  nav strong {
-    font-size: 16px;
-  }
-  nav span {
-    font-size: 0;
-    gap: 0;
   }
 }

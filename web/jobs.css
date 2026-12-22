@@ -158,21 +158,3 @@
     padding: 16px;
   }
 }
-@media (max-width: 500px) {
-  nav {
-    gap: 8px;
-  }
-  nav strong {
-    font-size: 16px;
-  }
-  nav button {
-    font-size: 13px;
-  }
-  nav span {
-    font-size: 0;
-    gap: 0;
-  }
-  nav strong svg {
-    display: none;
-  }
-}

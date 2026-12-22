@@ -4,6 +4,7 @@ import {
   Activity,
   BookOpen,
   ArrowLeft,
+  Archive,
   ChevronRight,
   CheckCircle2,
   CircleDashed,
@@ -25,8 +26,13 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "@fontsource-variable/public-sans/index.css";
 import data from "./calibration.json";
-import { archive, format, short, label, eligibility } from "./model";
 import {
+  archive,
+  format,
+  short,
+  label,
+  eligibility,
+  observed,
   experiments,
   jobTitle,
   jobNames,
@@ -38,8 +44,8 @@ import "./style.css";
 import { Jobs, Contract } from "./Jobs";
 import "./experiments.css";
 import Performance from "./Performance";
-const Graph = React.lazy(() => import("./Graph.jsx"));
 import { Datasets } from "./Datasets";
+const Graph = React.lazy(() => import("./Graph.jsx"));
 
 const history = archive(data);
 async function api(path, body) {
@@ -446,6 +452,12 @@ function Detail({ row, select, propose, desktop, parent, view }) {
           </div>
         )}
       </div>
+      {!desktop && r.execution === "proposed" && (
+        <p className="warning">
+          This dashboard is in review mode. Launching runs requires desktop mode
+          and macOS confirmation.
+        </p>
+      )}
       {!r.archived && (
         <div className="reading">
           {!r.parent_id ? (
@@ -459,7 +471,7 @@ function Detail({ row, select, propose, desktop, parent, view }) {
                 <b>{changeText(r, parent)}</b>. {r.hypothesis}
               </p>
               <Outcome run={r} report={report} parent={parent} />
-              {summary.timeline?.stages && tab !== "Performance" && (
+              {summary.timeline?.stages && tab === "Overview" && (
                 <button
                   className="exploreTime"
                   onClick={() => set("Performance")}
@@ -670,11 +682,20 @@ function Proposal({ parent, job: initial, close, done }) {
     }
   }
   return (
-    <dialog ref={dialog} onCancel={close}>
+    <dialog
+      aria-label={parent ? "New variant" : "New experiment"}
+      ref={dialog}
+      onCancel={(e) => (busy ? e.preventDefault() : close())}
+    >
       <form onSubmit={submit}>
         <div className="line">
           <h2>{parent ? "New variant" : "New experiment"}</h2>
-          <button type="button" aria-label="Close" onClick={close}>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label="Close"
+            onClick={close}
+          >
             <X size={16} />
           </button>
         </div>
@@ -708,15 +729,29 @@ function Proposal({ parent, job: initial, close, done }) {
                   required
                   min={knob.minimum}
                   max={knob.maximum}
+                  placeholder={`${knob.minimum.toLocaleString()} to ${knob.maximum.toLocaleString()}`}
                 />
               )}
             </label>
             <label>
               Hypothesis
-              <textarea name="hypothesis" required maxLength={2000} />
+              <textarea
+                name="hypothesis"
+                required
+                maxLength={2000}
+                placeholder="What should improve, and why?"
+              />
             </label>
             <label>
-              Predicted reduction in {label(workload.metric)} (%)
+              Predicted reduction in{" "}
+              {
+                {
+                  duration_ms: "duration",
+                  disk_spill_bytes: "disk spill",
+                  output_files: "output file count",
+                }[workload.metric]
+              }{" "}
+              (%)
               <input
                 type="number"
                 name="reduction"
@@ -795,7 +830,9 @@ function Proposal({ parent, job: initial, close, done }) {
                       value.snapshots.find((s) =>
                         s.startsWith("events-v1-tiny-"),
                       ))
-                    : undefined
+                    : value.snapshots.find((s) =>
+                        s.startsWith("events-v1-tiny-"),
+                      )
                 }
               >
                 {job &&
@@ -820,7 +857,16 @@ function Proposal({ parent, job: initial, close, done }) {
           it.
         </p>
         {message && <p role="alert">{message}</p>}
-        <button className="primary" disabled={!value || busy}>
+        <button
+          className="primary"
+          disabled={
+            !value ||
+            busy ||
+            (!parent &&
+              !value.snapshots.length &&
+              !(job && value.imports?.length))
+          }
+        >
           {parent ? "Create variant" : "Create baseline"}
         </button>
       </form>
@@ -830,12 +876,19 @@ function Proposal({ parent, job: initial, close, done }) {
 function Log() {
   const { value, error } = useData("log", () => api("/board/log"));
   return (
-    <article className="scroll">
+    <article className="notebook">
       {value ? (
         <Markdown
           remarkPlugins={[remarkGfm]}
           skipHtml
-          components={{ img: () => null }}
+          components={{
+            img: () => null,
+            table: ({ children }) => (
+              <div className="scroll">
+                <table>{children}</table>
+              </div>
+            ),
+          }}
         >
           {value}
         </Markdown>
@@ -899,7 +952,41 @@ function Outcome({ run, report, parent }) {
     </>
   );
 }
-function Directory({ groups, query, search, open, select, show, occupied }) {
+function Reading({ group }) {
+  const records = observed(group);
+  if (!records.length)
+    return (
+      <span className="unmeasured">
+        {group.status === "Awaiting approval"
+          ? "Review proposal"
+          : "No verified result"}
+      </span>
+    );
+  return (
+    <span className="readings">
+      <small>{records[0].title}</small>
+      {records.map((r) => (
+        <span className="readout" key={r.name}>
+          <span>{r.name}</span>
+          <span className="rail">
+            <span style={{ width: `${r.width}%` }} />
+          </span>
+          <b>{r.value}</b>
+        </span>
+      ))}
+    </span>
+  );
+}
+function Directory({
+  groups,
+  query,
+  search,
+  open,
+  select,
+  show,
+  occupied,
+  desktop,
+}) {
   const jobs = new Map();
   for (const group of groups) {
     const r = group.latest;
@@ -927,13 +1014,13 @@ function Directory({ groups, query, search, open, select, show, occupied }) {
         <div>
           <h1>Experiments</h1>
           <p>
-            Each experiment tests changes to one Spark job on a fixed dataset.
+            Compare a baseline with its variants on the same input snapshot.
           </p>
         </div>
         <div className="line">
           <button onClick={() => show("Jobs")}>
             <FileCode2 size={17} />
-            Import job
+            Job workspace
           </button>
           <button className="primary" onClick={() => open(true)}>
             <Plus size={18} />
@@ -953,12 +1040,12 @@ function Directory({ groups, query, search, open, select, show, occupied }) {
           />
         </div>
         <small>
-          Local Spark ·{" "}
+          {desktop ? "Desktop mode" : "Review mode"} ·{" "}
           {occupied == null
             ? "Connecting…"
             : occupied
-              ? `${occupied} active`
-              : "Idle"}
+              ? `${occupied} active ${occupied === 1 ? "run" : "runs"}`
+              : "No active runs"}
         </small>
       </div>
       {[...jobs].map(([key, items]) => {
@@ -972,35 +1059,47 @@ function Directory({ groups, query, search, open, select, show, occupied }) {
               </h2>
               <small>{job.job_name ? "Imported" : "Built-in"} job</small>
             </div>
-            {items.map(({ latest: r, status, variants, runs }) => (
-              <button key={r.experiment_id} onClick={() => select(r.id)}>
-                <span>
-                  <strong>{r.name}</strong>
-                  <small>
-                    {r.job_version && `v${r.job_version} · `}
-                    {dataset(r)}
-                  </small>
-                </span>
-                <span>
-                  {runs.length - variants} baseline
-                  {runs.length - variants !== 1 ? "s" : ""} · {variants} variant
-                  {variants === 1 ? "" : "s"}
-                  <small>
-                    {new Date(r.created_at).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </small>
-                </span>
-                <span className={status === "Completed" ? "passed" : ""}>
-                  {status}
-                </span>
-                <ChevronRight size={19} />
-              </button>
-            ))}
+            {items.map((group) => {
+              const { latest: r, status, variants, runs } = group;
+              return (
+                <button key={r.experiment_id} onClick={() => select(r.id)}>
+                  <span>
+                    <strong>{r.name}</strong>
+                    <small>
+                      {r.job_version && `v${r.job_version} · `}
+                      {dataset(r)}
+                    </small>
+                  </span>
+                  <span>
+                    {runs.length - variants} baseline
+                    {runs.length - variants !== 1 ? "s" : ""} · {variants}{" "}
+                    variant
+                    {variants === 1 ? "" : "s"}
+                    <small>
+                      {new Date(r.created_at).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </small>
+                  </span>
+                  <Reading group={group} />
+                  <span className="runState" data-state={status}>
+                    {status === "Completed" ? (
+                      <CheckCircle2 size={15} />
+                    ) : status === "Needs attention" ? (
+                      <TriangleAlert size={15} />
+                    ) : (
+                      <CircleDashed size={15} />
+                    )}
+                    {status}
+                  </span>
+                  <ChevronRight size={19} />
+                </button>
+              );
+            })}
           </article>
         );
       })}
@@ -1014,13 +1113,15 @@ function Directory({ groups, query, search, open, select, show, occupied }) {
         </article>
       )}
       <button className="archiveLink" onClick={() => select("r003")}>
-        Calibration archive · View historical examples{" "}
+        <Archive size={16} /> Calibration archive{" "}
+        <small>3 read-only runs</small>
         <ChevronRight size={16} />
       </button>
     </>
   );
 }
 function App() {
+  const drafts = useRef(new Map());
   const [live, setLive] = useState(false),
     [board, setBoard] = useState({ runs: [], occupied: null }),
     [route, setRoute] = useState(location.hash),
@@ -1057,10 +1158,25 @@ function App() {
     groups.find((g) => g.runs.some((r) => r.id === id))?.runs || history;
   const row = rows.find((r) => r.id === id);
   const parentOf = (r) => rows.find((p) => p.id === r.parent_id);
+  useEffect(() => {
+    document.title = [row?.name, row?.title, page || "Experiments", "Spillway"]
+      .filter(Boolean)
+      .join(" · ");
+  }, [page, row?.id, row?.name, row?.title]);
+  useEffect(() => {
+    const warn = (e) => {
+      if (drafts.current.size) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
   return (
     <>
       <header>
-        <nav>
+        <nav aria-label="Main">
           <strong>
             <Waves size={32} />
             Spillway
@@ -1080,7 +1196,7 @@ function App() {
               {name}
             </button>
           ))}
-          <span>
+          <span role="status" title="Connection to the experiment board">
             <i className={live ? "connected" : ""} />
             {live ? "Live" : "Reconnecting"}
           </span>
@@ -1092,6 +1208,8 @@ function App() {
         ) : page === "Jobs" ? (
           <Jobs
             key={route}
+            drafts={drafts.current}
+            route={route}
             api={api}
             snapshot={id}
             column={column}
@@ -1103,6 +1221,7 @@ function App() {
           <Directory
             {...{ groups, query, search, open, select, show }}
             occupied={live ? board.occupied : null}
+            desktop={board.desktop}
           />
         ) : !row ? (
           <>

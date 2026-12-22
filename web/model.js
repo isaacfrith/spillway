@@ -7,6 +7,29 @@ export const jobNames = {
 export const jobTitle = (r) =>
   r.job_name ? `${r.job_name} · v${r.job_version}` : jobNames[r.benchmark];
 export const dataset = (r) => r.snapshot_name || r.snapshot?.name;
+export function observed(group) {
+  const { runs, latest } = group;
+  const first = runs.find((r) => !r.parent_id);
+  if (!first || !verified(first) || !verified(latest)) return [];
+  const key =
+    { sessionize: "disk_spill_bytes", files: "output_files" }[
+      latest.benchmark
+    ] || "duration_ms";
+  const title = {
+    duration_ms: "Duration",
+    output_files: "Output files",
+    disk_spill_bytes: "Disk spill",
+  }[key];
+  const records = first === latest ? [first] : [first, latest];
+  if (records.some((r) => !Number.isFinite(r[key]))) return [];
+  const max = Math.max(1, ...records.map((r) => r[key]));
+  return records.map((r) => ({
+    title,
+    name: r.title,
+    value: format(key, r[key]),
+    width: (100 * r[key]) / max,
+  }));
+}
 export function experiments(rows) {
   const groups = new Map();
   for (const r of rows) {
@@ -15,12 +38,10 @@ export function experiments(rows) {
   }
   return [...groups.values()].map((group) => {
     let variants = 0;
-    const runs = group
-      .reverse()
-      .map((r) => ({
-        ...r,
-        title: r.parent_id ? `Variant ${++variants}` : "Baseline",
-      }));
+    const runs = group.reverse().map((r) => ({
+      ...r,
+      title: r.parent_id ? `Variant ${++variants}` : "Baseline",
+    }));
     const states = runs.map((r) => r.execution);
     const status = states.some((s) =>
       ["running", "queued", "submitting"].includes(s),

@@ -44,28 +44,6 @@
   font-size: 14px;
 }
 @media (max-width: 780px) {
-  nav {
-    height: auto;
-    flex-wrap: wrap;
-    gap: 0;
-    justify-content: space-between;
-  }
-  nav strong {
-    width: 80%;
-    height: 36px;
-  }
-  nav span {
-    order: -1;
-    font-size: 12px;
-    gap: 5px;
-  }
-  nav strong {
-    order: -2;
-  }
-  nav button {
-    height: 38px;
-    font-size: 13px;
-  }
   .datasets .tabs {
     gap: 10px;
   }

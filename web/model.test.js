@@ -7,7 +7,31 @@ import {
   eligibility,
   experiments,
   changeText,
+  observed,
 } from "./model.js";
+test("directory shows verified measurements only and preserves zero", () => {
+  const base = {
+    id: "a",
+    benchmark: "files",
+    execution: "succeeded",
+    correctness: "passed",
+    metrics: "complete",
+    output_files: 16,
+  };
+  const group = experiments([
+    { ...base, id: "b", parent_id: "a", output_files: 0 },
+    base,
+  ])[0];
+  assert.deepEqual(
+    observed(group).map((r) => r.width),
+    [100, 0],
+  );
+  group.latest.output_files = null;
+  assert.deepEqual(observed(group), []);
+  group.latest.output_files = 8;
+  group.latest.correctness = "failed";
+  assert.deepEqual(observed(group), []);
+});
 test("same names stay separate and variants follow their baseline", () => {
   const base = {
     id: "a",

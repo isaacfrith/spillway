@@ -127,8 +127,17 @@ export function Contract({ job }) {
   );
 }
 
-export function Jobs({ api, propose, snapshot: initial, column }) {
-  const [snapshot, setSnapshot] = useState(initial || ""),
+export function Jobs({
+  api,
+  propose,
+  snapshot: initial,
+  column,
+  drafts,
+  route,
+}) {
+  const draft = drafts.get(route);
+  const [dirty, setDirty] = useState(!!draft);
+  const [snapshot, setSnapshot] = useState(draft?.snapshot || initial || ""),
     [inputs, setInputs] = useState([]),
     [columns, setColumns] = useState([]),
     [schemaError, schemaIssue] = useState("");
@@ -183,17 +192,27 @@ export function Jobs({ api, propose, snapshot: initial, column }) {
   const [jobs, setJobs] = useState([]),
     [selected, setSelected] = useState(null);
   const [name, setName] = useState(
-      suggested ? `Count by ${column}` : "Plays by device",
+      draft?.name ?? (suggested ? `Count by ${column}` : "Plays by device"),
     ),
     [source, setSource] = useState(
-      suggested
-        ? `def transform(events):\n    return events.groupBy("${column}").count()\n`
-        : example,
+      draft?.source ??
+        (suggested
+          ? `def transform(events):\n    return events.groupBy("${column}").count()\n`
+          : example),
     );
   const [preview, setPreview] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const file = useRef();
+  useEffect(() => {
+    if (dirty) drafts.set(route, { name, source, snapshot });
+    else drafts.delete(route);
+  }, [dirty, name, source, snapshot, route, drafts]);
+  function replace() {
+    return (
+      !dirty || window.confirm("Discard your unsaved changes to this job?")
+    );
+  }
   useEffect(() => {
     let active = true;
     api("/jobs")
@@ -205,7 +224,9 @@ export function Jobs({ api, propose, snapshot: initial, column }) {
       active = false;
     };
   }, []);
-  function edit(title, text) {
+  function edit(title, text, imported = false) {
+    if (!replace()) return;
+    setDirty(imported);
     reset((n) => n + 1);
     setName(title);
     setSource(text);
@@ -241,10 +262,12 @@ export function Jobs({ api, propose, snapshot: initial, column }) {
           .replace(/^[^a-zA-Z0-9]+/, "")
           .slice(0, 80),
         text,
+        true,
       );
     });
   }
   function load(job) {
+    setDirty(false);
     reset((n) => n + 1);
     setSelected(job);
     setSource(job.source);
@@ -328,6 +351,14 @@ export function Jobs({ api, propose, snapshot: initial, column }) {
               New
             </button>
           </div>
+          {[...drafts]
+            .filter(([key]) => key !== route)
+            .map(([key, d]) => (
+              <button key={key} onClick={() => (location.hash = key)}>
+                <strong>{d.name || "Untitled job"}</strong>
+                <small>Unsaved draft</small>
+              </button>
+            ))}
           {jobs.length === 0 && (
             <p>
               Registered versions will appear here. Try the example or import
@@ -340,6 +371,7 @@ export function Jobs({ api, propose, snapshot: initial, column }) {
               key={job.id}
               aria-pressed={selected?.id === job.id}
               onClick={() =>
+                replace() &&
                 perform(async () => load(await api(`/jobs/${job.id}`)))
               }
             >
@@ -367,6 +399,9 @@ export function Jobs({ api, propose, snapshot: initial, column }) {
             <h2>
               {selected ? `${name} · v${selected.version}` : "PySpark editor"}
             </h2>
+            {dirty && (
+              <small role="status">Unsaved draft · kept in this tab</small>
+            )}
             {selected && (
               <button onClick={() => edit(name, source)} disabled={busy}>
                 <Copy size={16} />
@@ -381,7 +416,10 @@ export function Jobs({ api, propose, snapshot: initial, column }) {
                 disabled={busy}
                 value={name}
                 maxLength={80}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setDirty(true);
+                  setName(e.target.value);
+                }}
               />
             </label>
           )}
@@ -391,6 +429,7 @@ export function Jobs({ api, propose, snapshot: initial, column }) {
               {...{ source, columns, editor }}
               locked={!!selected || busy}
               onEdit={(text) => {
+                setDirty(true);
                 setSource(text);
                 setPreview(null);
                 setError("");
