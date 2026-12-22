@@ -63,6 +63,32 @@ digest. Historical manual runs remain in `EXPERIMENTS.md`.
 `make test-integration` applies migrations and runs API tests in isolated
 transactional schemas. Worker tests use simulated drivers and real Git worktrees.
 
+## Dashboard
+
+From the repository root use `make db` and `make dashboard` with Node.js 22.12+
+and npm. Open `http://127.0.0.1:8766/dashboard/`. The dashboard starts its own
+local API against the same database as the CLI. Leave the operator token out
+of this process. The usual CLI and MCP API still uses port 8765. Restart the
+dashboard after rebuilding assets or changing Python code.
+
+- Search recent runs by name, status, ID, benchmark or changed setting. The
+  connection indicator tracks the board stream; it cannot confirm worker health.
+- Create an experiment from a local snapshot or propose one change from a
+  worker run. For siblings select the same parent again. Review and queue
+  separately through the operator workflow. The browser never needs a token.
+- Compare with the parent or original baseline. Predictions always refer to
+  the parent. The review indicator is advisory. Check correctness, overlap,
+  repeated measurements and plan evidence before selecting a baseline.
+- The three read-only calibration records come from `EXPERIMENTS.md` and
+  `web/calibration.json`. To regenerate the aggregate measurements on a lab
+  retaining the original applications, run `uv run python tools/calibration.py`
+  and review the diff before rebuilding. No Spark application is submitted.
+
+Run `npm --prefix web test` for view logic. With the dashboard running and
+Chrome installed, run `node smoke.js` from `web/` for desktop and mobile checks.
+The browser test uses intercepted responses for the comparison fixture and
+writes screenshots under `.spillway/`.
+
 ## Approve and queue one run
 
 Run `make db` after updating to apply migrations. Provide the same randomly

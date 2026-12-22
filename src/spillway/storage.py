@@ -22,7 +22,8 @@ def list_runs(db: Connection, limit: int) -> list[dict[str, Any]]:
     rows = db.execute(
         text("""
             SELECT r.id, r.experiment_id, e.name, e.benchmark, s.parent_id, s.changed_key,
-                   r.execution, r.correctness, r.metrics, r.created_at
+                   r.execution, r.correctness, r.metrics, r.created_at, r.application_id,
+                   r.collection_attempts, s.settings, r.execution_note
             FROM runs r JOIN experiments e ON e.id=r.experiment_id
             JOIN specifications s ON s.id=r.specification_id
             ORDER BY r.created_at DESC, r.id DESC LIMIT :limit

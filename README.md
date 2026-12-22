@@ -44,6 +44,15 @@ See [local development](docs/local-development.md) for the
 [proposal walkthrough](docs/local-development.md#propose-an-experiment),
 dataset sizes and the Kubeflow connection check.
 
+## Experiment board
+
+With Node.js 22.12+ and npm installed, run `make db` and `make dashboard`,
+then open [the dashboard](http://127.0.0.1:8766/dashboard/). It serves the
+React board and the shared FastAPI application on one local port. Spark can
+stay offline. The board includes three read-only calibration runs, live worker
+status, stage timings, comparisons, diagnosis and the experiment notebook.
+See [dashboard controls](docs/local-development.md#dashboard) for the approval boundary.
+
 ## Experiment workflow
 
 1. Freeze a snapshot and run a baseline. Record skew and disk spill.

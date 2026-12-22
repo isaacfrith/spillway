@@ -5,20 +5,26 @@ import json
 import os
 import secrets
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 
 from spillway import approvals, comparison, diagnosis, logbook, plans, scheduler, storage
 from spillway.domain import WORKLOADS, Experiment, StrictModel, Variant
 
 app = FastAPI(title="Spillway")
+if Path("web/dist").is_dir():
+    app.mount("/dashboard", StaticFiles(directory="web/dist", html=True), name="dashboard")
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -56,6 +62,52 @@ def connection() -> Iterator[Connection]:
 
 
 Database = Annotated[Connection, Depends(connection, scope="function")]
+
+
+def board(db: Connection) -> dict:
+    occupied = db.scalar(
+        text("SELECT count(*) FROM runs WHERE execution=ANY(:states)"),
+        {"states": list(scheduler.ACTIVE)},
+    )
+    return {"runs": storage.list_runs(db, 100), "occupied": occupied}
+
+
+def updates() -> Iterator[str]:
+    previous = ""
+    while True:
+        with storage.engine.connect() as db:
+            payload = json.dumps(jsonable_encoder(board(db)))
+        yield f"data: {payload}\n\n" if payload != previous else ": heartbeat\n\n"
+        previous = payload
+        time.sleep(3)
+
+
+@app.get("/board/events")
+def events() -> StreamingResponse:
+    return StreamingResponse(
+        updates(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/board/options")
+def options() -> dict:
+    return {
+        "snapshots": sorted(p.parent.name for p in Path("data/snapshots").glob("*/manifest.json")),
+        "workloads": {
+            key: {
+                "metric": w.metric,
+                "knobs": {name: k.model_dump() for name, k in w.catalogue().knobs.items()},
+            }
+            for key, w in WORKLOADS.items()
+        },
+    }
+
+
+@app.get("/board/log")
+def notebook() -> FileResponse:
+    return FileResponse(logbook.LOG, media_type="text/plain")
 
 
 def snapshot_info(name: str) -> dict:

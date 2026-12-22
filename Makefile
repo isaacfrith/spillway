@@ -1,3 +1,10 @@
+.DEFAULT_GOAL := db
+.PHONY: dashboard
+dashboard:
+	npm --prefix web ci
+	npm --prefix web run build
+	uv run --locked uvicorn spillway.api:app --host 127.0.0.1 --port 8766
+
 .PHONY: setup check format lint typecheck test up down status logs data-tiny data-small data-standard db api test-integration
 db:
 	docker compose up -d --wait postgres

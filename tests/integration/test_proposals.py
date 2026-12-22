@@ -331,6 +331,28 @@ def queued(client: TestClient, run: dict) -> UUID:
     return UUID(run["id"])
 
 
+def test_dashboard_stream(
+    lab: tuple[TestClient, dict], db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, parent = lab
+    options = client.get("/board/options").json()
+    assert options["snapshots"] == [parent["snapshot"]["name"]]
+    assert options["workloads"]["files"]["metric"] == "output_files"
+    monkeypatch.setattr(storage.engine, "connect", lambda: nullcontext(db))
+    monkeypatch.setattr(api.time, "sleep", lambda _: None)
+    stream = api.updates()
+    first = json.loads(next(stream).removeprefix("data: "))
+    assert first["occupied"] == 0
+    assert first["runs"][0]["id"] == parent["id"]
+    assert next(stream).startswith(": heartbeat")
+    queued(client, parent)
+    assert scheduler.claim(db, scheduler.Capacity())
+    active = json.loads(next(stream).removeprefix("data: "))
+    assert active["occupied"] == 1
+    assert active["runs"][0]["execution"] == "submitting"
+    assert "approved_specification" not in active["runs"][0]
+
+
 def test_two_slot_round(lab: tuple[TestClient, dict], db: Connection) -> None:
     client, parent = lab
     ids = set()

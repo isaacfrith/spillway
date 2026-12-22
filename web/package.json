@@ -1,0 +1,22 @@
+{
+  "name": "spillway-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build --base=/dashboard/",
+    "test": "node --test *.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/public-sans": "^5.2.5",
+    "lucide-react": "^0.562.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.57.0",
+    "prettier": "^3.7.4",
+    "vite": "^7.3.0"
+  }
+}

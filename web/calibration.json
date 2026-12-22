@@ -1,0 +1,221 @@
+{
+  "r003": {
+    "application_id": "app-20261221104409-0001",
+    "summary": {
+      "source": "Spark History Server REST; disk spill cross-checked with Kubeflow MCP",
+      "spark_version": "3.5.5",
+      "metrics": {
+        "disk_spill_bytes": 1542270370,
+        "memory_spill_bytes": 4953436192,
+        "failed_tasks": 0,
+        "stage_retries": 0,
+        "shuffle_read_bytes": 1608348955,
+        "shuffle_write_bytes": 1608348955,
+        "duration_ms": 28631
+      },
+      "stages": [
+        {
+          "stage": 3,
+          "attempt": 0,
+          "disk_spill_bytes": 1542270370,
+          "p50_ms": 992.0,
+          "p99_ms": 1876.0,
+          "p99_p50": 1.8911290322580645
+        },
+        {
+          "stage": 1,
+          "attempt": 0,
+          "disk_spill_bytes": 0,
+          "p50_ms": 1108.0,
+          "p99_ms": 1756.0,
+          "p99_p50": 1.5848375451263539
+        },
+        {
+          "stage": 0,
+          "attempt": 0,
+          "disk_spill_bytes": 0,
+          "p50_ms": 397.0,
+          "p99_ms": 397.0,
+          "p99_p50": 1.0
+        }
+      ],
+      "plans": [
+        {
+          "execution": 0,
+          "runtime_broadcasts": 0,
+          "initial": [
+            "Execute",
+            "WriteFiles",
+            "HashAggregate",
+            "HashAggregate",
+            "Window",
+            "Sort",
+            "Exchange",
+            "Project",
+            "Scan"
+          ],
+          "final": [
+            "Execute",
+            "WriteFiles",
+            "HashAggregate",
+            "HashAggregate",
+            "Window",
+            "Sort",
+            "ShuffleQueryStage",
+            "Exchange",
+            "Project",
+            "ColumnarToRow",
+            "Scan"
+          ]
+        }
+      ]
+    }
+  },
+  "r004": {
+    "application_id": "app-20261221104445-0002",
+    "summary": {
+      "source": "Spark History Server REST; disk spill cross-checked with Kubeflow MCP",
+      "spark_version": "3.5.5",
+      "metrics": {
+        "disk_spill_bytes": 13291237006,
+        "memory_spill_bytes": 39726047376,
+        "failed_tasks": 117,
+        "stage_retries": 7,
+        "shuffle_read_bytes": 6403350165,
+        "shuffle_write_bytes": 13219731244,
+        "duration_ms": 35756407
+      },
+      "stages": [
+        {
+          "stage": 6,
+          "attempt": 0,
+          "disk_spill_bytes": 540322912,
+          "p50_ms": 2146.0,
+          "p99_ms": 2476.0,
+          "p99_p50": 1.1537744641192917
+        },
+        {
+          "stage": 5,
+          "attempt": 4,
+          "disk_spill_bytes": 934788590,
+          "p50_ms": 1456.0,
+          "p99_ms": 1669.0,
+          "p99_p50": 1.1462912087912087
+        },
+        {
+          "stage": 5,
+          "attempt": 3,
+          "disk_spill_bytes": 765191828,
+          "p50_ms": 1445.0,
+          "p99_ms": 2583.0,
+          "p99_p50": 1.7875432525951558
+        },
+        {
+          "stage": 5,
+          "attempt": 2,
+          "disk_spill_bytes": 994215842,
+          "p50_ms": 1336.0,
+          "p99_ms": 2304.0,
+          "p99_p50": 1.7245508982035929
+        },
+        {
+          "stage": 5,
+          "attempt": 1,
+          "disk_spill_bytes": 696077920,
+          "p50_ms": 1187.0,
+          "p99_ms": 1980.0,
+          "p99_p50": 1.6680707666385846
+        },
+        {
+          "stage": 4,
+          "attempt": 3,
+          "disk_spill_bytes": 1623460139,
+          "p50_ms": 4694.0,
+          "p99_ms": 3453846.0,
+          "p99_p50": 735.8001704303366
+        },
+        {
+          "stage": 4,
+          "attempt": 2,
+          "disk_spill_bytes": 1625621660,
+          "p50_ms": 4750.0,
+          "p99_ms": 3034024.0,
+          "p99_p50": 638.7418947368421
+        },
+        {
+          "stage": 4,
+          "attempt": 1,
+          "disk_spill_bytes": 1625621660,
+          "p50_ms": 4303.0,
+          "p99_ms": 5035885.0,
+          "p99_p50": 1170.3195445038345
+        },
+        {
+          "stage": 4,
+          "attempt": 0,
+          "disk_spill_bytes": 1624904478,
+          "p50_ms": 4563.0,
+          "p99_ms": 2512346.0,
+          "p99_p50": 550.5908393600702
+        },
+        {
+          "stage": 3,
+          "attempt": 0,
+          "disk_spill_bytes": 1223894403,
+          "p50_ms": 909.0,
+          "p99_ms": 1021011.0,
+          "p99_p50": 1123.2244224422443
+        },
+        {
+          "stage": 1,
+          "attempt": 0,
+          "disk_spill_bytes": 1637137574,
+          "p50_ms": 1772.0,
+          "p99_ms": 3762.0,
+          "p99_p50": 2.1230248306997743
+        },
+        {
+          "stage": 0,
+          "attempt": 0,
+          "disk_spill_bytes": 0,
+          "p50_ms": 270.0,
+          "p99_ms": 270.0,
+          "p99_p50": 1.0
+        }
+      ],
+      "plans": [
+        {
+          "execution": 0,
+          "runtime_broadcasts": null
+        }
+      ]
+    }
+  },
+  "r001": {
+    "application_id": "app-20261221104336-0000",
+    "summary": {
+      "source": "Spark History Server REST; disk spill cross-checked with Kubeflow MCP",
+      "spark_version": "3.5.5",
+      "metrics": {
+        "disk_spill_bytes": 0,
+        "memory_spill_bytes": 0,
+        "failed_tasks": 0,
+        "stage_retries": 0,
+        "shuffle_read_bytes": 0,
+        "shuffle_write_bytes": 0,
+        "duration_ms": 3474
+      },
+      "stages": [
+        {
+          "stage": 0,
+          "attempt": 0,
+          "disk_spill_bytes": 0,
+          "p50_ms": 492.0,
+          "p99_ms": 492.0,
+          "p99_p50": 1.0
+        }
+      ],
+      "plans": []
+    }
+  }
+}

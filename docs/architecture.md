@@ -32,9 +32,11 @@ keeps its reservation until the worker can identify the driver and observe exit.
 Approval is restricted by an operator token; host-level agent isolation and
 baseline promotion remain future work.
 
-The planned React UI receives server-sent events. The board shows occupied slots,
-variant cards, split proposals and the log. Compare shows deltas, plan changes and
-promotion eligibility. Run detail shows stage spill, stragglers, available executor
-measurements and evidence for diagnoses.
+FastAPI serves the built React dashboard at `/dashboard/`. A server-sent event
+stream reports the latest 100 runs and occupied slots across all runs. Each
+connection reads PostgreSQL every three seconds and releases the connection
+between reads. Run detail, comparison, diagnosis and proposals use the shared
+API. The archived exp001 observations are bundled separately from worker runs.
+The dashboard reports candidates for review; baseline promotion remains manual.
 
 See [decisions](adr/), [lifecycle](experiment-lifecycle.md) and [metrics](metrics.md).
