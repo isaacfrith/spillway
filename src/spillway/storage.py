@@ -18,14 +18,20 @@ engine = create_engine(
 )
 
 
-def list_runs(db: Connection, limit: int) -> list[dict[str, Any]]:
+def list_runs(db: Connection, limit: int | None) -> list[dict[str, Any]]:
     rows = db.execute(
         text("""
             SELECT r.id, r.experiment_id, e.name, e.benchmark, s.parent_id, s.changed_key,
                    r.execution, r.correctness, r.metrics, r.created_at, r.application_id,
-                   r.collection_attempts, s.settings, r.execution_note
+                   r.collection_attempts, s.settings, r.execution_note,
+                   e.snapshot->>'name' AS snapshot_name, j.name AS job_name,
+                   j.version AS job_version, r.output_files,
+                   m.summary->'metrics'->'duration_ms' AS duration_ms,
+                   m.summary->'metrics'->'disk_spill_bytes' AS disk_spill_bytes
             FROM runs r JOIN experiments e ON e.id=r.experiment_id
             JOIN specifications s ON s.id=r.specification_id
+            LEFT JOIN job_versions j ON j.id=e.job_id
+            LEFT JOIN metric_snapshots m ON m.run_id=r.id
             ORDER BY r.created_at DESC, r.id DESC LIMIT :limit
         """),
         {"limit": limit},

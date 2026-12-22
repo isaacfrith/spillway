@@ -404,6 +404,8 @@ def test_dashboard_stream(
     first = json.loads(next(stream).removeprefix("data: "))
     assert first["occupied"] == 0
     assert first["runs"][0]["id"] == parent["id"]
+    assert first["runs"][0]["snapshot_name"] == parent["snapshot"]["name"]
+    assert first["runs"][0]["duration_ms"] is None
     assert next(stream).startswith(": heartbeat")
     queued(client, parent)
     assert scheduler.claim(db, scheduler.Capacity())

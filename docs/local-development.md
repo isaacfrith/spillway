@@ -71,7 +71,10 @@ local API against the same database as the CLI. Leave the operator token out
 of this process. The usual CLI and MCP API still uses port 8765. Restart the
 dashboard after rebuilding assets or changing Python code.
 
-- Search recent runs by name, status, ID, benchmark or changed setting. The
+- **Experiments** groups investigations by Spark job. Open an experiment to
+  select its baseline or a numbered variant. Browser Back retraces run selections.
+  **All experiments** returns to the directory. Historical examples live in
+  **Calibration archive**. Search by name, snapshot, status, ID or changed setting. The
   connection indicator tracks the board stream; it cannot confirm worker health.
 - Create an experiment from a local snapshot or propose one change from a
   worker run. For siblings select the same parent again. The browser never needs a token.
@@ -115,7 +118,7 @@ Run `make db` to apply migration 0007. Generate the tiny snapshot with
    groups. Validation alone does not store a version or submit work.
 3. Choose **Register version**. Identical text under the same name reuses
    the existing version. **Edit as new version** preserves the earlier source.
-4. Select **New experiment**, choose a snapshot, then **Create proposal**.
+4. Select **New experiment**, choose a snapshot, then **Create baseline**.
    For a paired experiment, create a variant before running the baseline.
    Change `spark.sql.shuffle.partitions` from 32 to another value in 2–2000,
    record a hypothesis and predict a percentage reduction in application

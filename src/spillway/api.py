@@ -98,7 +98,8 @@ def board(db: Connection) -> dict:
         text("SELECT count(*) FROM runs WHERE execution=ANY(:states)"),
         {"states": list(scheduler.ACTIVE)},
     )
-    return {"runs": storage.list_runs(db, 100), "occupied": occupied, "desktop": desktop.enabled()}
+    # Include older baselines even when the latest 100 runs are all variants.
+    return {"runs": storage.list_runs(db, None), "occupied": occupied, "desktop": desktop.enabled()}
 
 
 def local_desktop(request: Request) -> None:

@@ -1,0 +1,146 @@
+.tools {
+  margin-bottom: 18px;
+}
+.tools .search {
+  background: white;
+  width: min(370px, 100%);
+}
+.directory {
+  padding: 0;
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+.directory > .line {
+  padding: 20px 24px;
+}
+.directory h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+}
+.directory svg,
+.archiveLink,
+.back {
+  color: var(--blue);
+}
+.directory button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 2fr 1.4fr 1fr auto;
+  align-items: center;
+  text-align: left;
+  padding: 21px 24px;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  border-top: 1px solid var(--line);
+  outline-offset: -4px;
+  font-weight: 500;
+}
+.directory strong {
+  font-size: 18px;
+}
+.directory button small,
+.runList button > small {
+  display: block;
+  margin-top: 6px;
+}
+.back,
+.archiveLink {
+  background: none;
+  border: none;
+  padding: 8px 0;
+  margin: 21px 0 8px;
+  font-size: 14px;
+}
+.focus {
+  margin-bottom: 22px;
+  overflow-wrap: anywhere;
+}
+.focus p {
+  margin-top: 5px;
+}
+.runList h3 {
+  margin: 4px 8px 12px;
+}
+.reading {
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+}
+.reading p {
+  margin: 4px 0;
+}
+.outcome {
+  margin-top: 17px;
+  padding: 18px;
+  background: #f2f6fa;
+  border-radius: 9px;
+}
+.measure {
+  display: grid;
+  grid-template-columns: 100px 1fr 95px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  margin: 12px 0;
+}
+.measure b {
+  text-align: right;
+}
+.measure > div > div {
+  height: 11px;
+  border-radius: 2px;
+  background: #7491af;
+}
+.measure + .measure > div > div {
+  background: #185bd6;
+}
+@media (max-width: 780px) {
+  .directory button {
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+  }
+  .directory button svg {
+    justify-self: end;
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .directory button span:nth-child(3) {
+    text-align: right;
+    font-size: 13px;
+  }
+  .directory > .line,
+  .directory button {
+    padding: 16px;
+  }
+  .directory h2 {
+    font-size: 17px;
+  }
+  .measure {
+    grid-template-columns: 82px 1fr 73px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .tools .search {
+    width: 100%;
+  }
+  .heading p {
+    display: block;
+  }
+}
+@media (max-width: 500px) {
+  nav {
+    gap: 6px;
+  }
+  nav button {
+    font-size: 12px;
+    padding-inline: 2px;
+  }
+  nav strong {
+    font-size: 16px;
+  }
+  nav span {
+    font-size: 0;
+    gap: 0;
+  }
+}

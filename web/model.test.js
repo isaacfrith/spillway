@@ -1,7 +1,45 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { archive, format, eligibility } from "./model.js";
+import {
+  archive,
+  format,
+  eligibility,
+  experiments,
+  changeText,
+} from "./model.js";
+test("same names stay separate and variants follow their baseline", () => {
+  const base = {
+    id: "a",
+    experiment_id: "one",
+    name: "demo",
+    settings: { "spark.sql.shuffle.partitions": 32 },
+    execution: "succeeded",
+    correctness: "passed",
+    metrics: "complete",
+  };
+  const child = {
+    ...base,
+    id: "b",
+    parent_id: "a",
+    changed_key: "spark.sql.shuffle.partitions",
+    settings: { "spark.sql.shuffle.partitions": 64 },
+    execution: "proposed",
+  };
+  const groups = experiments([
+    child,
+    { ...base, experiment_id: "two", id: "c" },
+    base,
+  ]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].status, "Awaiting approval");
+  assert.equal(groups[1].status, "Completed");
+  assert.deepEqual(
+    groups[0].runs.map((r) => r.title),
+    ["Baseline", "Variant 1"],
+  );
+  assert.equal(changeText(child, base), "Shuffle partitions: 32 → 64");
+});
 test("unknown, zero and negative deltas remain distinct", () => {
   assert.equal(format("duration_ms", null), "—");
   assert.equal(format("disk_spill_bytes", 0), "0 B");

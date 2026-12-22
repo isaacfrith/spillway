@@ -33,7 +33,8 @@ Approval is restricted by an operator token; host-level agent isolation and
 baseline promotion remain future work.
 
 FastAPI serves the built React dashboard at `/dashboard/`. A server-sent event
-stream reports the latest 100 runs and occupied slots across all runs. Each
+stream reports compact rows for all local runs and occupied slots so a board
+can include its original baseline regardless of age. Each
 connection reads PostgreSQL every three seconds and releases the connection
 between reads. Run detail, comparison, diagnosis and proposals use the shared
 API. The archived exp001 observations are bundled separately from worker runs.

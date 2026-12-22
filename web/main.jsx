@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import {
   Activity,
   BookOpen,
-  Boxes,
+  ArrowLeft,
+  ChevronRight,
   CheckCircle2,
   CircleDashed,
   CircleX,
@@ -25,8 +26,17 @@ import remarkGfm from "remark-gfm";
 import "@fontsource-variable/public-sans/index.css";
 import data from "./calibration.json";
 import { archive, format, short, label, eligibility } from "./model";
+import {
+  experiments,
+  jobTitle,
+  jobNames,
+  dataset,
+  changeText,
+  verified,
+} from "./model";
 import "./style.css";
 import { Jobs, Contract } from "./Jobs";
+import "./experiments.css";
 
 const history = archive(data);
 async function api(path, body) {
@@ -343,7 +353,7 @@ function Review({ run, close, done }) {
     </dialog>
   );
 }
-function Detail({ row, select, propose, desktop }) {
+function Detail({ row, select, propose, desktop, parent }) {
   const [review, setReview] = useState(false),
     [notice, setNotice] = useState("");
   async function stop() {
@@ -382,22 +392,21 @@ function Detail({ row, select, propose, desktop }) {
       <div className="line">
         <div>
           <div className="line start">
-            <h2>{r.title || r.name}</h2>
+            <h2>{row.title}</h2>
             <Status state={r.execution} />
           </div>
           <div className="meta">
-            <span>{short(r.id)}</span>
             <span>
-              <GitBranch size={14} />
-              {short(r.source_revision)}
+              {r.parent_id
+                ? `Based on ${parent?.title || "parent run"}`
+                : "Reference run"}
             </span>
-            <span>{r.benchmark}</span>
-            <span>{r.metrics} metrics</span>
+            <span>Metrics: {label(r.metrics)}</span>
           </div>
         </div>
         {!r.archived && (
           <div className="line">
-            <button onClick={() => propose(r)}>
+            <button onClick={() => propose({ ...r, title: row.title })}>
               <GitBranch size={16} />
               New variant
             </button>
@@ -421,6 +430,32 @@ function Detail({ row, select, propose, desktop }) {
           </div>
         )}
       </div>
+      {!r.archived && (
+        <div className="reading">
+          {!r.parent_id ? (
+            <p>
+              The baseline is your reference. Select <b>New variant</b> to test
+              one change against it.
+            </p>
+          ) : (
+            <>
+              <p>
+                <b>{changeText(r, parent)}</b>. {r.hypothesis}
+              </p>
+              <Outcome run={r} report={report} parent={parent} />
+              {r.execution === "proposed" && desktop && (
+                <p>
+                  Review and run{" "}
+                  {parent?.execution === "proposed"
+                    ? "the baseline and this variant together"
+                    : "this variant"}{" "}
+                  when ready.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {review && (
         <Review
           run={r}
@@ -516,6 +551,7 @@ function Detail({ row, select, propose, desktop }) {
             <Pairs
               values={{
                 run: r.id,
+                revision: r.source_revision,
                 application: r.application_id,
                 snapshot: r.snapshot.name,
                 ...(r.job_id
@@ -546,12 +582,23 @@ function Detail({ row, select, propose, desktop }) {
     </article>
   );
 }
-function Proposal({ parent, job, close, done }) {
+function Proposal({ parent, job: initial, close, done }) {
   const dialog = useRef();
   useEffect(() => {
     dialog.current.showModal();
   }, []);
-  const { value, error } = useData("options", () => api("/board/options"));
+  const { value, error } = useData("options", async () => {
+    const options = await api("/board/options");
+    return {
+      ...options,
+      jobs:
+        parent || initial
+          ? []
+          : (await api("/jobs")).filter((j) => j.transform),
+    };
+  });
+  const [choice, choose] = useState("");
+  const job = initial || value?.jobs.find((j) => j.id === choice);
   const [key, setKey] = useState(""),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
@@ -561,6 +608,7 @@ function Proposal({ parent, job, close, done }) {
   async function submit(e) {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
+    if (job) delete f.benchmark;
     setBusy(true);
     try {
       const run = parent
@@ -593,7 +641,7 @@ function Proposal({ parent, job, close, done }) {
         ) : parent ? (
           <>
             <label>
-              Change from {short(parent.id)}
+              Setting to change from {parent.title}
               <select value={name} onChange={(e) => setKey(e.target.value)}>
                 {Object.keys(workload.knobs).map((k) => (
                   <option key={k}>{k}</option>
@@ -647,6 +695,37 @@ function Proposal({ parent, job, close, done }) {
                 maxLength={100}
               />
             </label>
+            {!initial && (
+              <label>
+                Spark job
+                <select
+                  required
+                  name="benchmark"
+                  value={choice}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  <option value="" disabled>
+                    Choose a job
+                  </option>
+                  {value.jobs.length > 0 && (
+                    <optgroup label="Your jobs">
+                      {value.jobs.map((j) => (
+                        <option key={j.id} value={j.id}>
+                          {j.name} · v{j.version}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Built-in jobs">
+                    {Object.entries(jobNames).map(([key, title]) => (
+                      <option key={key} value={key}>
+                        {title}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </label>
+            )}
             {job ? (
               <>
                 <Contract job={job} />
@@ -657,19 +736,13 @@ function Proposal({ parent, job, close, done }) {
                 </p>
               </>
             ) : (
-              <label>
-                Benchmark
-                <select name="benchmark">
-                  {Object.keys(value.workloads)
-                    .filter((w) => w !== "transform")
-                    .map((w) => (
-                      <option key={w}>{w}</option>
-                    ))}
-                </select>
-              </label>
+              <p>
+                Start with the original settings as your baseline. You can add
+                variants after creating it.
+              </p>
             )}
             <label>
-              Snapshot
+              Input snapshot shared by all runs
               <select
                 name="snapshot"
                 required
@@ -697,7 +770,7 @@ function Proposal({ parent, job, close, done }) {
         </p>
         {message && <p role="alert">{message}</p>}
         <button className="primary" disabled={!value || busy}>
-          Create proposal
+          {parent ? "Create variant" : "Create baseline"}
         </button>
       </form>
     </dialog>
@@ -721,13 +794,201 @@ function Log() {
     </article>
   );
 }
+function Outcome({ run, report, parent }) {
+  const prediction = report.prediction;
+  if (!prediction) return null;
+  const key = prediction.metric;
+  const metric = {
+    duration_ms: "Duration",
+    disk_spill_bytes: "Disk spill",
+    output_files: "Output files",
+  }[key];
+  const delta = report.parent?.metrics[key];
+  const comparable =
+    verified(run) &&
+    parent &&
+    verified(parent) &&
+    delta?.quality === "comparable" &&
+    delta.percent != null;
+  const max = comparable ? Math.max(delta.reference, delta.observed) : 1;
+  return (
+    <>
+      <p>
+        Goal: reduce {metric.toLowerCase()} by at least{" "}
+        {prediction.reduction_percent}%.
+      </p>
+      {comparable ? (
+        <div className="outcome">
+          <strong>
+            {metric}{" "}
+            {delta.percent === 0
+              ? "unchanged"
+              : `${Math.abs(delta.percent).toFixed(2)}% ${delta.percent < 0 ? "lower" : "higher"}`}{" "}
+            · {report.verdict === "supported" ? "Goal met" : "Goal missed"}
+          </strong>
+          {[
+            [parent.title, delta.reference],
+            ["This variant", delta.observed],
+          ].map(([name, n]) => (
+            <div key={name} className="measure">
+              <span>{name}</span>
+              <div>
+                <div style={{ width: `${(100 * n) / max}%` }} />
+              </div>
+              <b>{format(key, n)}</b>
+            </div>
+          ))}
+          <small>One observation per run. Repeat to check consistency.</small>
+        </div>
+      ) : (
+        run.execution === "succeeded" && (
+          <p>Comparison withheld. See Compare for evidence quality.</p>
+        )
+      )}
+    </>
+  );
+}
+function Directory({ groups, query, search, open, select, show, occupied }) {
+  const jobs = new Map();
+  for (const group of groups) {
+    const r = group.latest;
+    if (
+      ![
+        jobTitle(r),
+        dataset(r),
+        r.name,
+        r.benchmark,
+        group.status,
+        ...group.runs.flatMap((x) => [x.id, x.changed_key, x.execution]),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase())
+    )
+      continue;
+    const key = r.job_name ? `import:${r.job_name}` : r.benchmark;
+    if (!jobs.has(key)) jobs.set(key, []);
+    jobs.get(key).push(group);
+  }
+  return (
+    <>
+      <div className="line heading">
+        <div>
+          <h1>Experiments</h1>
+          <p>
+            Each experiment tests changes to one Spark job on a fixed dataset.
+          </p>
+        </div>
+        <div className="line">
+          <button onClick={() => show("Jobs")}>
+            <FileCode2 size={17} />
+            Import job
+          </button>
+          <button className="primary" onClick={() => open(true)}>
+            <Plus size={18} />
+            New experiment
+          </button>
+        </div>
+      </div>
+      <div className="line tools">
+        <div className="search">
+          <Search size={17} />
+          <input
+            type="search"
+            aria-label="Search experiments"
+            placeholder="Find a job or experiment"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </div>
+        <small>
+          Local Spark ·{" "}
+          {occupied == null
+            ? "Connecting…"
+            : occupied
+              ? `${occupied} active`
+              : "Idle"}
+        </small>
+      </div>
+      {[...jobs].map(([key, items]) => {
+        const job = items[0].latest;
+        return (
+          <article className="directory" key={key}>
+            <div className="line">
+              <h2>
+                <FileCode2 size={20} />
+                {job.job_name || jobTitle(job)}
+              </h2>
+              <small>{job.job_name ? "Imported" : "Built-in"} job</small>
+            </div>
+            {items.map(({ latest: r, status, variants, runs }) => (
+              <button key={r.experiment_id} onClick={() => select(r.id)}>
+                <span>
+                  <strong>{r.name}</strong>
+                  <small>
+                    {r.job_version && `v${r.job_version} · `}
+                    {dataset(r)}
+                  </small>
+                </span>
+                <span>
+                  {runs.length - variants} baseline
+                  {runs.length - variants !== 1 ? "s" : ""} · {variants} variant
+                  {variants === 1 ? "" : "s"}
+                  <small>
+                    {new Date(r.created_at).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </small>
+                </span>
+                <span className={status === "Completed" ? "passed" : ""}>
+                  {status}
+                </span>
+                <ChevronRight size={19} />
+              </button>
+            ))}
+          </article>
+        );
+      })}
+      {!jobs.size && (
+        <article>
+          {query
+            ? "No matches. Try another job or experiment name."
+            : occupied == null
+              ? "Connecting to your lab…"
+              : "Create your first experiment with a built-in job or import your own PySpark transformation."}
+        </article>
+      )}
+      <button className="archiveLink" onClick={() => select("r003")}>
+        Calibration archive · View historical examples{" "}
+        <ChevronRight size={16} />
+      </button>
+    </>
+  );
+}
 function App() {
   const [live, setLive] = useState(false),
     [board, setBoard] = useState({ runs: [], occupied: null }),
-    [id, select] = useState(""),
+    [route, setRoute] = useState(location.hash),
     [query, search] = useState(""),
-    [modal, open] = useState(false),
-    [page, show] = useState("Board");
+    [modal, open] = useState(false);
+  const [page, id] = route.slice(1).split("/");
+  const show = (name) => {
+    location.hash = name;
+  };
+  const select = (id) => show(`Experiments/${id}`);
+  useEffect(() => {
+    const navigate = () => {
+      setRoute(location.hash);
+      open(false);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
   useEffect(() => {
     const stream = new EventSource("/board/events");
     stream.onopen = () => setLive(true);
@@ -735,14 +996,11 @@ function App() {
     stream.onmessage = (e) => setBoard(JSON.parse(e.data));
     return () => stream.close();
   }, []);
-  const rows = [...board.runs, ...history];
-  const row = id ? (rows.find((r) => r.id === id) ?? { id }) : rows[0];
-  const visible = rows.filter((r) =>
-    [r.name, r.title, r.id, r.execution, r.benchmark, r.changed_key]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
+  const groups = experiments(board.runs);
+  const rows =
+    groups.find((g) => g.runs.some((r) => r.id === id))?.runs || history;
+  const row = rows.find((r) => r.id === id);
+  const parentOf = (r) => rows.find((p) => p.id === r.parent_id);
   return (
     <>
       <header>
@@ -752,13 +1010,13 @@ function App() {
             Spillway
           </strong>
           {[
-            ["Board", LayoutDashboard],
+            ["Experiments", LayoutDashboard],
             ["Jobs", FileCode2],
             ["Notebook", BookOpen],
           ].map(([name, Icon]) => (
             <button
               key={name}
-              aria-pressed={page === name}
+              aria-pressed={(page || "Experiments") === name}
               onClick={() => show(name)}
             >
               <Icon size={17} />
@@ -776,76 +1034,68 @@ function App() {
           <Jobs api={api} propose={(job) => open({ job })} />
         ) : page === "Notebook" ? (
           <Log />
+        ) : !id ? (
+          <Directory
+            {...{ groups, query, search, open, select, show }}
+            occupied={live ? board.occupied : null}
+          />
+        ) : !row ? (
+          <>
+            <button className="back" onClick={() => show("Experiments")}>
+              All experiments
+            </button>
+            <p>{board.occupied == null ? "Loading…" : "Run unavailable."}</p>
+          </>
         ) : (
           <>
-            <div className="line heading">
-              <div>
-                <h1>Experiment board</h1>
-                <p>
-                  <Boxes size={17} />
-                  Local Spark lab <span>·</span>{" "}
-                  {live ? (board.occupied ?? "—") : "—"} slots occupied
-                </p>
-              </div>
-              <button className="primary" onClick={() => open(true)}>
-                <Plus size={18} />
-                New experiment
-              </button>
+            <button className="back" onClick={() => show("Experiments")}>
+              <ArrowLeft size={16} />
+              All experiments
+            </button>
+            <div className="focus">
+              <h1>{row.name}</h1>
+              <p>
+                {row.archived ? "Read-only calibration archive" : jobTitle(row)}{" "}
+                · {dataset(row)}
+              </p>
             </div>
             <div className="layout">
-              <aside>
-                <div className="search">
-                  <Search size={17} />
-                  <input
-                    type="search"
-                    aria-label="Search runs"
-                    placeholder="Search runs"
-                    value={query}
-                    onChange={(e) => search(e.target.value)}
-                  />
-                </div>
-                {["Recent runs", "Calibration archive"].map((group, i) => (
-                  <React.Fragment key={group}>
-                    <h3>{group}</h3>
-                    {!i && !board.runs.length && (
-                      <p>
-                        {live
-                          ? "No worker runs yet. Create an experiment to start."
-                          : "Connecting to the run database…"}
-                      </p>
-                    )}
-                    {visible
-                      .filter((r) => !!r.archived === !!i)
-                      .map((r) => (
-                        <button
-                          key={r.id}
-                          aria-pressed={row.id === r.id}
-                          onClick={() => select(r.id)}
-                        >
-                          <div className="line">
-                            <strong>{r.title || r.name}</strong>
-                            <small>{short(r.id)}</small>
-                          </div>
-                          <div className="line">
-                            <Status state={r.execution} />
-                            <small>
-                              {r.parent_id ? "Variant" : "Baseline"}
-                            </small>
-                          </div>
-                          {r.changed_key && (
-                            <small>
-                              {r.changed_key}: {r.settings[r.changed_key]}
-                            </small>
+              <aside className="runList">
+                <h3>
+                  {row.archived ? "Historical runs" : "Runs in this experiment"}
+                </h3>
+                {rows.map((r) => (
+                  <button
+                    key={r.id}
+                    aria-pressed={row.id === r.id}
+                    onClick={() => select(r.id)}
+                  >
+                    <div className="line">
+                      <strong>{r.title || r.name}</strong>
+                      <small>
+                        {verified(r) &&
+                          format(
+                            "duration_ms",
+                            r.duration_ms ?? r.summary?.metrics?.duration_ms,
                           )}
-                        </button>
-                      ))}
-                  </React.Fragment>
+                      </small>
+                    </div>
+                    <div className="line">
+                      <Status state={r.execution} />
+                      <small>
+                        {r.correctness === "passed"
+                          ? "Verified"
+                          : label(r.correctness)}
+                      </small>
+                    </div>
+                    {!r.archived && <small>{changeText(r, parentOf(r))}</small>}
+                  </button>
                 ))}
-                {!visible.length && <p>No matching runs.</p>}
               </aside>
               <Detail
                 key={row.id}
                 row={row}
+                parent={parentOf(row)}
                 select={select}
                 propose={open}
                 desktop={board.desktop}
@@ -860,7 +1110,6 @@ function App() {
           job={modal.job}
           close={() => open(false)}
           done={(r) => {
-            show("Board");
             open(false);
             search("");
             select(r.id);

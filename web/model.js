@@ -1,4 +1,66 @@
 export const short = (id) => id?.slice(0, 8);
+export const jobNames = {
+  join: "Adaptive broadcast join",
+  sessionize: "Session summaries",
+  files: "Small Parquet files",
+};
+export const jobTitle = (r) =>
+  r.job_name ? `${r.job_name} · v${r.job_version}` : jobNames[r.benchmark];
+export const dataset = (r) => r.snapshot_name || r.snapshot?.name;
+export function experiments(rows) {
+  const groups = new Map();
+  for (const r of rows) {
+    if (!groups.has(r.experiment_id)) groups.set(r.experiment_id, []);
+    groups.get(r.experiment_id).push(r);
+  }
+  return [...groups.values()].map((group) => {
+    let variants = 0;
+    const runs = group
+      .reverse()
+      .map((r) => ({
+        ...r,
+        title: r.parent_id ? `Variant ${++variants}` : "Baseline",
+      }));
+    const states = runs.map((r) => r.execution);
+    const status = states.some((s) =>
+      ["running", "queued", "submitting"].includes(s),
+    )
+      ? "In progress"
+      : states.includes("proposed")
+        ? "Awaiting approval"
+        : runs.every(verified)
+          ? "Completed"
+          : runs.some(
+                (r) =>
+                  r.execution !== "succeeded" || r.correctness === "failed",
+              )
+            ? "Needs attention"
+            : "Check results";
+    return { runs, status, variants, latest: runs.at(-1) };
+  });
+}
+export function verified(r) {
+  return (
+    r.execution === "succeeded" &&
+    r.correctness === "passed" &&
+    r.metrics === "complete"
+  );
+}
+export function changeText(r, parent) {
+  const k = r.changed_key;
+  if (!k) return r.parent_id ? "Changed settings" : "Original settings";
+  const broadcast = k.endsWith("autoBroadcastJoinThreshold");
+  const value = (n) =>
+    broadcast ? (n === -1 ? "off" : `${n / 1048576} MiB`) : label(String(n));
+  const name = broadcast
+    ? "Broadcast limit"
+    : {
+        "spark.sql.shuffle.partitions": "Shuffle partitions",
+        "session.cap.position": "Session cap",
+        "output.partitions": "Output partitions",
+      }[k] || k;
+  return `${name}: ${parent ? value(parent.settings[k]) + " → " : ""}${value(r.settings[k])}`;
+}
 export const label = (s) => s?.replaceAll("_", " ");
 export function format(key, n) {
   if (n == null) return "—";

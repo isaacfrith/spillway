@@ -12,6 +12,7 @@ try {
   const click = (name) => page.getByRole("button", { name }).click();
   for (const width of [1360, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    await click(/Calibration archive/);
     await click(/Session baseline/);
     await page.getByText("Stage 3", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
@@ -26,8 +27,9 @@ try {
     await click("Diagnosis");
     await page.getByText(/session summaries matched/).waitFor();
     await click("Overview");
+    await click("All experiments");
     await click("New experiment");
-    await page.getByLabel("Benchmark").selectOption("join");
+    await page.getByLabel("Spark job").selectOption("join");
     await click("Close");
     await click("Jobs");
     await click("Validate job");
@@ -47,10 +49,12 @@ try {
     assert.equal(await page.getByLabel("Job name").inputValue(), "sample");
     await click("Notebook");
     await page.getByRole("heading", { name: "Experiment log" }).waitFor();
-    await click("Board");
+    await click("Experiments");
   }
   const run = {
     id: "fixture1",
+    experiment_id: "example",
+    created_at: "2026-12-22T01:00:00Z",
     name: "Comparison fixture",
     source_revision: "0000000",
     parent_id: "fixture2",
@@ -94,6 +98,7 @@ try {
     route.fulfill({ json: { findings: [] } }),
   );
   await page.reload();
+  await click(/Comparison fixture/);
   await page.getByRole("heading", { name: run.name }).waitFor();
   await click("Compare");
   await page.getByText("-8 (-50.0%)").waitFor();
